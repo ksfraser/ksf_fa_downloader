@@ -9,18 +9,14 @@
  * Installation is done via FA's native Module Administration.
  */
 
-class ksf_fa_downloader
+// No separate class needed - hooks.php handles installation via FA's standard functions
+// This file can be used for any additional helper functions if needed
+
+/**
+ * Check if a module directory exists in FA modules/
+ */
+function fa_downloader_module_exists(string $module_name): bool
 {
-    function install(): void
-    {
-        $sql = "INSERT INTO " . TB_PREF . "modules (name, version, enabled, installed) 
-            VALUES ('ksf_fa_downloader', '1.0.0', 1, NOW()) 
-            ON DUPLICATE KEY UPDATE version = '1.0.0'";
-        db_query($sql, "Installing ksf_fa_downloader");
-    }
-    
-    function uninstall(): void
-    {
-        db_query("DELETE FROM " . TB_PREF . "modules WHERE name = 'ksf_fa_downloader'", "Uninstalling");
-    }
+    $modules_dir = dirname(__FILE__) . '/../../modules/';
+    return is_dir($modules_dir . $module_name);
 }
