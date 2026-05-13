@@ -15,46 +15,86 @@ if (!defined('TB_PREF')) {
 
 /**
  * Get list of available ksf_FA_* modules from GitHub API
+ * Dynamically fetches repos from GitHub to avoid hardcoding
  */
 function fa_downloader_get_available_modules(): array
 {
     $modules = [];
     
-    // Hardcoded list of known modules (can be updated via GitHub API)
-    $known_modules = [
-        'ksf_FA_Assets' => ['desc' => 'Equipment assets with depreciation tracking', 'packagist' => 'ksfraser/ksf_fa_assets'],
-        'ksf_FA_Subscriptions' => ['desc' => 'On-demand recurring billing', 'packagist' => 'ksfraser/ksf_fa_subscriptions'],
-        'ksf_FA_Service' => ['desc' => 'Field service and work orders', 'packagist' => 'ksfraser/ksf_fa_service'],
-        'ksf_FA_KnowledgeBase' => ['desc' => 'FAQ and knowledge base', 'packagist' => 'ksfraser/ksf_fa_knowledgebase'],
-        'ksf_FA_Fleet' => ['desc' => 'Vehicle fleet with military inspections', 'packagist' => 'ksfraser/ksf_fa_fleet'],
-        'ksf_FA_TravelExpense' => ['desc' => 'Travel expenses with project billing', 'packagist' => 'ksfraser/ksf_fa_travelexpense'],
-        'ksf_FA_Calendar' => ['desc' => 'Calendar integration', 'packagist' => 'ksfraser/ksf_fa_calendar'],
-        'ksf_FA_CampaignBuilder' => ['desc' => 'Marketing campaign builder', 'packagist' => 'ksfraser/ksf_fa_campaignbuilder'],
-        'ksf_FA_CRM' => ['desc' => 'Customer relationship management', 'packagist' => 'ksfraser/ksf_fa_crm'],
-        'ksf_FA_Documents' => ['desc' => 'Document management', 'packagist' => 'ksfraser/ksf_fa_documents'],
-        'ksf_FA_EmailManager' => ['desc' => 'Email campaign management', 'packagist' => 'ksfraser/ksf_fa_emailmanager'],
-        'ksf_FA_Forms' => ['desc' => 'Dynamic form builder', 'packagist' => 'ksfraser/ksf_fa_forms'],
-        'ksf_FA_HRM' => ['desc' => 'Human resources management', 'packagist' => 'ksfraser/ksf_fa_hrm'],
-        'ksf_FA_JobDescriptions' => ['desc' => 'Job description management', 'packagist' => 'ksfraser/ksf_fa_jobdescriptions'],
-        'ksf_FA_Leave' => ['desc' => 'Leave management', 'packagist' => 'ksfraser/ksf_fa_leave'],
-        'ksf_FA_MRP' => ['desc' => 'Manufacturing resource planning', 'packagist' => 'ksfraser/ksf_fa_mrp'],
-        'ksf_FA_Notes' => ['desc' => 'Internal notes system', 'packagist' => 'ksfraser/ksf_fa_notes'],
-        'ksf_FA_Onboarding' => ['desc' => 'Employee onboarding', 'packagist' => 'ksfraser/ksf_fa_onboarding'],
-        'ksf_FA_OrgChart' => ['desc' => 'Organization chart', 'packagist' => 'ksfraser/ksf_fa_orgchart'],
-        'ksf_FA_Performance' => ['desc' => 'Performance management', 'packagist' => 'ksfraser/ksf_fa_performance'],
-        'ksf_FA_ProjectManagement' => ['desc' => 'Project management', 'packagist' => 'ksfraser/ksf_fa_projectmanagement'],
-        'ksf_FA_Recruitment' => ['desc' => 'Recruitment management', 'packagist' => 'ksfraser/ksf_fa_recruitment'],
-        'ksf_FA_Roster' => ['desc' => 'Staff rostering', 'packagist' => 'ksfraser/ksf_fa_roster'],
-        'ksf_FA_Teams' => ['desc' => 'Team management', 'packagist' => 'ksfraser/ksf_fa_teams'],
-        'ksf_FA_Timesheets' => ['desc' => 'Time tracking', 'packagist' => 'ksfraser/ksf_fa_timesheets'],
-        'ksf_FA_Tracking' => ['desc' => 'Link tracking', 'packagist' => 'ksfraser/ksf_fa_tracking'],
-        'ksf_FA_Training' => ['desc' => 'Training management', 'packagist' => 'ksfraser/ksf_fa_training'],
-        'ksf_FA_TravelExpense' => ['desc' => 'Travel and expense management', 'packagist' => 'ksfraser/ksf_fa_travelexpense'],
-        'ksf_FA_WarrantyManagement' => ['desc' => 'Warranty tracking', 'packagist' => 'ksfraser/ksf_fa_warrantymanagement'],
-        'ksf_FA_Workflow' => ['desc' => 'Workflow automation', 'packagist' => 'ksfraser/ksf_fa_workflow'],
-        'ksf_FA_AsteriskPBX' => ['desc' => 'Asterisk PBX integration with WebRTC', 'packagist' => 'ksfraser/ksf_fa_asteriskpbx'],
-        'ksf_FA_API' => ['desc' => 'REST API for FA', 'packagist' => 'ksfraser/ksf_fa_api'],
-    ];
+    // Try to fetch from GitHub API first (dynamic)
+    $token = getenv('GITHUB_TOKEN') ?: '';
+    $headers = [];
+    if ($token) {
+        $headers[] = "Authorization: token {$token}";
+    }
+    
+    // Fetch repos from GitHub API (ksfraser repos starting with ksf_FA_)
+    $url = "https://api.github.com/users/ksfraser/repos?per_page=100&type=public";
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_USERAGENT => 'ksf_fa_downloader',
+    ]);
+    
+    $response = curl_exec($ch);
+    $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    
+    $known_modules = [];
+    
+    if ($http_code === 200 && $response) {
+        // Dynamic: parse GitHub API response
+        $repos = json_decode($response, true);
+        if (is_array($repos)) {
+            foreach ($repos as $repo) {
+                $name = $repo['name'] ?? '';
+                if (strpos($name, 'ksf_FA_') === 0) {
+                    $desc = $repo['description'] ?? 'FA Module';
+                    // Convert repo name to Packagist format
+                    $packagist = 'ksfraser/' . strtolower(str_replace('_', '-', $name));
+                    $known_modules[$name] = ['desc' => $desc, 'packagist' => $packagist];
+                }
+            }
+        }
+    }
+    
+    // Fallback: hardcoded list if API fails
+    if (empty($known_modules)) {
+        $known_modules = [
+            'ksf_FA_Assets' => ['desc' => 'Equipment assets with depreciation tracking', 'packagist' => 'ksfraser/ksf_fa_assets'],
+            'ksf_FA_Subscriptions' => ['desc' => 'On-demand recurring billing', 'packagist' => 'ksfraser/ksf_fa_subscriptions'],
+            'ksf_FA_Service' => ['desc' => 'Field service and work orders', 'packagist' => 'ksfraser/ksf_fa_service'],
+            'ksf_FA_KnowledgeBase' => ['desc' => 'FAQ and knowledge base', 'packagist' => 'ksfraser/ksf_fa_knowledgebase'],
+            'ksf_FA_Fleet' => ['desc' => 'Vehicle fleet with inspections', 'packagist' => 'ksfraser/ksf_fa_fleet'],
+            'ksf_FA_TravelExpense' => ['desc' => 'Travel and expense management', 'packagist' => 'ksfraser/ksf_fa_travelexpense'],
+            'ksf_FA_Calendar' => ['desc' => 'Calendar integration', 'packagist' => 'ksfraser/ksf_fa_calendar'],
+            'ksf_FA_CampaignBuilder' => ['desc' => 'Marketing campaign builder', 'packagist' => 'ksfraser/ksf_fa_campaignbuilder'],
+            'ksf_FA_CRM' => ['desc' => 'Customer relationship management', 'packagist' => 'ksfraser/ksf_fa_crm'],
+            'ksf_FA_Documents' => ['desc' => 'Document management', 'packagist' => 'ksfraser/ksf_fa_documents'],
+            'ksf_FA_EmailManager' => ['desc' => 'Email campaign management', 'packagist' => 'ksfraser/ksf_fa_emailmanager'],
+            'ksf_FA_Forms' => ['desc' => 'Dynamic form builder', 'packagist' => 'ksfraser/ksf_fa_forms'],
+            'ksf_FA_HRM' => ['desc' => 'Human resources management', 'packagist' => 'ksfraser/ksf_fa_hrm'],
+            'ksf_FA_JobDescriptions' => ['desc' => 'Job description management', 'packagist' => 'ksfraser/ksf_fa_jobdescriptions'],
+            'ksf_FA_Leave' => ['desc' => 'Leave management', 'packagist' => 'ksfraser/ksf_fa_leave'],
+            'ksf_FA_MRP' => ['desc' => 'Manufacturing resource planning', 'packagist' => 'ksfraser/ksf_fa_mrp'],
+            'ksf_FA_Notes' => ['desc' => 'Internal notes system', 'packagist' => 'ksfraser/ksf_fa_notes'],
+            'ksf_FA_Onboarding' => ['desc' => 'Employee onboarding', 'packagist' => 'ksfraser/ksf_fa_onboarding'],
+            'ksf_FA_OrgChart' => ['desc' => 'Organization chart', 'packagist' => 'ksfraser/ksf_fa_orgchart'],
+            'ksf_FA_Performance' => ['desc' => 'Performance management', 'packagist' => 'ksfraser/ksf_fa_performance'],
+            'ksf_FA_ProjectManagement' => ['desc' => 'Project management', 'packagist' => 'ksfraser/ksf_fa_projectmanagement'],
+            'ksf_FA_Recruitment' => ['desc' => 'Recruitment management', 'packagist' => 'ksfraser/ksf_fa_recruitment'],
+            'ksf_FA_Roster' => ['desc' => 'Staff rostering', 'packagist' => 'ksfraser/ksf_fa_roster'],
+            'ksf_FA_Teams' => ['desc' => 'Team management', 'packagist' => 'ksfraser/ksf_fa_teams'],
+            'ksf_FA_Timesheets' => ['desc' => 'Time tracking', 'packagist' => 'ksfraser/ksf_fa_timesheets'],
+            'ksf_FA_Tracking' => ['desc' => 'Link tracking', 'packagist' => 'ksfraser/ksf_fa_tracking'],
+            'ksf_FA_Training' => ['desc' => 'Training management', 'packagist' => 'ksfraser/ksf_fa_training'],
+            'ksf_FA_WarrantyManagement' => ['desc' => 'Warranty tracking', 'packagist' => 'ksfraser/ksf_fa_warrantymanagement'],
+            'ksf_FA_Workflow' => ['desc' => 'Workflow automation', 'packagist' => 'ksfraser/ksf_fa_workflow'],
+            'ksf_FA_AsteriskPBX' => ['desc' => 'Asterisk PBX integration', 'packagist' => 'ksfraser/ksf_fa_asteriskpbx'],
+            'ksf_FA_API' => ['desc' => 'REST API for FA', 'packagist' => 'ksfraser/ksf_fa_api'],
+        ];
+    }
     
     // Check which are already installed
     $modules_dir = dirname(__FILE__) . '/../../modules/';
@@ -90,8 +130,8 @@ function fa_downloader_download_module(string $module_name, string $source = 'gi
         $url = "https://api.github.com/repos/ksfraser/{$module_name}/zipball/main";
     }
     
-    // Use token if available
-    $token = getenv('GITHUB_TOKEN') ?: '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';
+    // Use token from environment only (no hardcoded fallback)
+    $token = getenv('GITHUB_TOKEN') ?: '';
     
     // Download to temp file
     $tmp_file = tempnam(sys_get_temp_dir(), 'fa_dl_');
@@ -104,12 +144,18 @@ function fa_downloader_download_module(string $module_name, string $source = 'gi
     $ch = curl_init($url);
     $fp = fopen($tmp_file, 'w');
     
-    curl_setopt_array($ch, [
+    $curl_options = [
         CURLOPT_FILE => $fp,
         CURLOPT_FOLLOWLOCATION => true,
-        CURLOPT_HTTPHEADER => ["Authorization: token {$token}"],
         CURLOPT_FAILONERROR => true,
-    ]);
+    ];
+    
+    // Only add Authorization header if token exists
+    if ($token) {
+        $curl_options[CURLOPT_HTTPHEADER] = ["Authorization: token {$token}"];
+    }
+    
+    curl_setopt_array($ch, $curl_options);
     
     $success = curl_exec($ch);
     $error = curl_error($ch);
