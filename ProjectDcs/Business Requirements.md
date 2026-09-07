@@ -6,9 +6,9 @@
 |-------|-------|
 | Document Title | Business Requirements Specification |
 | Module | ksf_fa_downloader |
-| Version | 1.0.0 |
+| Version | 1.1.0 |
 | Author | KSF Development Team |
-| Last Updated | May 2026 |
+| Last Updated | September 2026 |
 
 ---
 
@@ -16,31 +16,37 @@
 
 ### 1.1 Purpose Statement
 
-The `ksf_fa_downloader` module provides a user interface within FrontAccounting for downloading available `ksf_FA_*` modules from GitHub or Packagist directly into the FA modules directory. It serves as a centralized module discovery and acquisition tool that complements FA's native module installer.
+The `ksf_fa_downloader` module provides a UI within FrontAccounting for **discovering, searching, downloading, and tracking** FA modules from **user-configured sources** ("search targets"). It is the unofficial-module counterpart to FA's native downloader: FA's built-in tool reads a single, official module list from one URL; this module lets the admin point at **any URL and any name pattern** and pull modules down as ZIP archives or git clones into the FA modules directory. It intentionally **does not install or activate** modules.
 
 ### 1.2 Problem Statement
 
-Organizations using FrontAccounting with KSF modules face several challenges:
+Organizations using FrontAccounting with modules from multiple authors face these challenges:
 
-- **Discovery**: Finding and identifying available ksf_FA_* modules
-- **Manual Installation**: Downloading modules manually from GitHub/Packagist
-- **Version Management**: Tracking which modules are available and their status
-- **Configuration**: Setting up GitHub tokens for higher API rate limits
+- **Discovery across arbitrary sources**: Modules live in many places — the operator's own GitHub account (`ksf_FA*`, `FA_*`), GitHub-wide search, or third-party vendor listing/download pages. There is no single "official" list for unofficial modules.
+- **Manual acquisition**: Downloading and extracting a module (zip or git) by hand, on the server, is slow and error-prone.
+- **Reproducible versions**: Tracking *which* branch/tag/commit a downloaded module came from, so a deploy can be pinned and later repeated.
+- **Status visibility**: Knowing what has been downloaded, at what ref, and whether the module directory is still present.
+- **Auth**: Different sources need different access (public, bearer token, HTTP basic).
 
 The FA Module Downloader addresses these by providing:
-- Centralized module listing with descriptions
-- One-click download functionality
-- Installation status indicators
-- GitHub API integration for downloads
+- **Search target configuration** — admin defines URL(s) + name pattern(s), grouped behind the same idea as FA's "official list" but user-controlled.
+- **Live search** — lists repositories/modules found by the configured targets.
+- **Pinned downloads** — download as ZIP (curl + extract) or git (clone/archive) at a chosen branch, tag, or commit.
+- **Persistent status/history** — DB records of what was downloaded, from where, at which ref, and whether the directory still exists.
 
 ### 1.3 Module Positioning
 
 ```
 FrontAccounting
-    └── Setup
-        └── Module Administration (FA native)
-        └── Download FA Modules (ksf_fa_downloader)
+    ├── Setup
+    │   ├── Module Administration            (FA native: install/activate)
+    │   └── FA Module Downloader             (this module: discover/download/track)
+    │       ├── Search Targets               (config: URL + pattern + auth)
+    │       ├── Search Modules               (run search, view results, download)
+    │       └── Download History             (downloaded refs + status)
 ```
+
+Two-step workflow (unchanged from v1): **this module downloads**, **FA Module Administration installs**. FA installs any module directory that contains a `hooks.php`; no install logic lives here.
 
 ---
 
@@ -48,62 +54,54 @@ FrontAccounting
 
 ### 2.1 In-Scope Features
 
-#### Module Listing
-- Display available ksf_FA_* modules
-- Show module description and features
-- Indicate installation status (installed/not installed)
-- Show module source (GitHub/Packagist)
+#### Search Targets (configuration)
+- Create / edit / delete named search targets
+- Each target defines: name, base URL, source type, search pattern, auth (none/bearer/basic), enabled flag
+- Persisted in a DB table (see §2.4)
 
-#### Download Functionality
-- Download modules from GitHub
-- Download modules via Composer/Packagist
-- Extract modules to FA modules directory
-- GitHub token support for rate limit handling
+#### Search
+- Search page runs queries against the enabled targets (or one selected target)
+- Results normalized to module metadata (name, description, source/clone/zip URL, default branch, last activity)
+- Result rows show current download status (see Status Management)
+- Supports: GitHub user/org account search, GitHub-wide repository search, generic JSON listings, direct repository URL
 
-#### Status Management
-- Detect installed modules
-- Show which modules are ready for FA's native install
-- Track download status
+#### Download
+- Download as ZIP archive (curl + extract) or as git clone/archive
+- Pin to a specific **branch, tag, or commit** at download time
+- Validate the requested ref exists before extracting/cloning
+- Overwrite protection and explicit replace/update handling
+
+#### Status & History Management
+- Download history persisted in a DB table: module, target, source URL, ref type + value, extraction path, timestamp, state
+- Live status derived from **both** the history record **and** a scan of the modules directory (downloaded / present / missing)
 
 ### 2.2 Out-of-Scope Features
 
-- **Module Installation**: This module ONLY downloads; it does NOT install
-- Module configuration/settings
-- Module uninstallation
-- Module updates/upgrades
-- Module dependency resolution
+- **Module installation, activation, deactivation, removal** — FA native Module Administration owns this
+- Module **upgrades / automatic updates** — only explicit "download again at a ref" updates
+- Module **dependency resolution** (composer install of a downloaded module's deps)
+- **OAuth2 authorization-code flows** and **HTML form / session-cookie logins** (brittle, site-specific) — 1.1.0 supports none/bearer/basic only
+- Running `composer install` inside downloaded modules
 
-### 2.3 Available Modules
+### 2.3 Search Target Model
 
-The downloader lists the following modules:
+| Aspect | Meaning | Example |
+|--------|---------|---------|
+| name | Arbitrary admin label | "My GitHub" |
+| source_type | How to interpret base_url + pattern | `github_user`, `github_search`, `generic_listing`, `direct_repo` |
+| base_url | API or listing endpoint | `https://api.github.com`, `https://github.com` |
+| search_pattern | Name pattern for candidate filtering | `ksf_FA*`, `FA_*`, `FrontAccounting` (GitHub-wide) |
+| auth | none / bearer token / HTTP basic | GitHub PAT |
+| enabled | Whether target participates in search | true/false |
 
-| Module | Description |
-|--------|-------------|
-| ksf_FA_Assets | Equipment assets with depreciation |
-| ksf_FA_Subscriptions | On-demand recurring billing |
-| ksf_FA_Service | Field service and work orders |
-| ksf_FA_KnowledgeBase | FAQ and knowledge base |
-| ksf_FA_Fleet | Vehicle fleet with inspections |
-| ksf_FA_TravelExpense | Travel and expense management |
-| ksf_FA_HRM | Human resources management |
-| ksf_FA_ProjectManagement | Project management |
-| ksf_FA_Timesheets | Time tracking |
-| ksf_FA_Leave | Leave management |
-| ksf_FA_CRM | Customer relationship management |
-| ksf_FA_Calendar | Calendar and scheduling |
-| ksf_FA_WarrantyManagement | Warranty tracking |
-| ksf_FA_DocumentManager | Document storage |
-| ksf_FA_ReportBuilder | Custom report builder |
-| ksf_FA_NotificationManager | System notifications |
-| ksf_FA_ExportManager | Data export utilities |
-| ksf_FA_ImportManager | Data import utilities |
-| ksf_FA_QuickBooks | QuickBooks integration |
-| ksf_FA_Xero | Xero integration |
-| ksf_FA_Stripe | Stripe payment integration |
-| ksf_FA_PayPal | PayPal integration |
-| ksf_FA_Shipping | Shipping rate comparison |
-| ksf_FA_InventoryCount | Cycle counting |
-| ksf_FA_QualityControl | QC inspections |
+### 2.4 Database Tables
+
+| Table | Purpose | Key Columns |
+|-------|---------|-------------|
+| `fa_download_targets` | Search-target configuration (admin-set) | id, name, source_type, base_url, search_pattern, auth_type, auth_value, enabled, timestamps |
+| `fa_downloads` | Download history/status (tool-written) | id, target_id, module_name, source_url, ref_type, ref_value, extraction_path, status, downloaded_at, last_error |
+
+A module-directory marker file (`.ksf_fa_downloader.json`) is also written on each download so the recorded ref travels with the module directory and survives DB loss; the DB remains the primary query surface.
 
 ---
 
@@ -114,64 +112,78 @@ The downloader lists the following modules:
 | Requirement | Version | Purpose |
 |-------------|---------|---------|
 | FrontAccounting | 2.4+ | Platform |
-| PHP curl extension | - | HTTP downloads |
+| PHP curl extension | - | HTTP + downloads |
+| PHP ext-zip | - | ZIP extraction |
 | PHP 7.4+ | 7.4+ | Runtime |
+| git binary (optional) | - | Clone / tag / commit pinning when git transport chosen |
 
 ### 3.2 External Services
 
-| Service | Purpose | Rate Limit |
-|---------|---------|-------------|
-| GitHub API | Download modules | 60/hr (unauthenticated), 5000/hr (token) |
-| Packagist | Composer packages | N/A |
+Sources are admin-configured. Examples of rate limits:
 
-### 3.3 Configuration
+| Service | Notes |
+|---------|-------|
+| GitHub API | 60 req/hr unauthenticated, 5000 req/hr with PAT |
+| GitHub archive/raw | No auth needed for public repos |
+| Generic listing/download pages | Site-dependent |
 
-```php
-// Optional: Set in environment or FA config
-GITHUB_TOKEN=ghp_xxxxxxxxxxxx  // For higher rate limits
-```
+### 3.3 Authentication
+
+- Per-target auth type: `none`, `bearer`, or `basic`
+- Token from the target config (stored in `fa_download_targets.auth_value`) **or** referenced from an environment variable (e.g. `GITHUB_TOKEN`) to avoid persisting secrets
+- Applied as `Authorization: Bearer <t>` for bearer, `Authorization: Basic <base64>` for basic
+- No OAuth2 auth-code or cookie-session support (out of scope, §2.2)
 
 ---
 
 ## 4. User Workflow
 
-### 4.1 Download Module Flow
+### 4.1 Configure Targets Flow
 
 ```
-User navigates to Download FA Modules
+Setup > FA Module Downloader > Search Targets
     │
     ▼
-Page displays module list
-    │
-    ├── Module already installed → Shows "Installed" status
-    │
-    └── Module not installed → Shows "Download" button
+Add/edit a target: name, source type, base URL, pattern, auth, enabled
     │
     ▼
-User clicks Download
-    │
-    ▼
-Module downloaded from GitHub
-    │
-    ▼
-Module extracted to modules/ directory
-    │
-    ▼
-Message: "Download complete"
-    │
-    ▼
-User navigates to Module Administration
-    │
-    ▼
-User clicks "Install" for new module
+Save → target stored in fa_download_targets
 ```
 
-### 4.2 Two-Step Process
+### 4.2 Search & Download Flow
 
-| Step | Location | Action |
-|------|----------|--------|
-| 1. Download | Download FA Modules | Copies module to modules/ |
-| 2. Install | Module Administration | Activates module in FA |
+```
+Setup > FA Module Downloader > Search Modules
+    │
+    ▼
+Select target(s) → Run search (live)
+    │
+    ▼
+Results show: module name, description, source URLs, status (downloaded? ref? present?)
+    │
+    ├── Not downloaded → Download (choose zip or git; choose ref: default branch / tag / commit)
+    │
+    └── Already downloaded → "Downloaded (ref X)" with optional "Update to ref Y"
+    │
+    ▼
+Module extracted to modules/{module}/; history row + marker file written
+    │
+    ▼
+Setup > Module Administration → Install (FA native)
+```
+
+### 4.3 History & Status Flow
+
+```
+Setup > FA Module Downloader > Download History
+    │
+    ▼
+Table of downloads: module, source, ref type/value, date, current state
+State = DB record vs modules-dir scan:
+  • present + recorded → "Downloaded (ref X)"
+  • absent + recorded  → "Downloaded but directory missing"
+  • never recorded     → "Not downloaded"
+```
 
 ---
 
@@ -179,19 +191,23 @@ User clicks "Install" for new module
 
 ### 5.1 Download Sources
 
-- **GitHub**: Official ksfraser organization repositories only
-- **Packagist**: Only ksfraser packages
+- Sources are admin-configured trust boundaries; only administrators with `FA_DL_MANAGE` may create/edit targets
+- Download URLs are validated at save time (scheme `http`/`https`, hostname present)
 
 ### 5.2 File System
 
-- Modules extracted to FA's modules directory
-- Overwrite protection (warns if module exists)
-- Sanitized filenames
+- Module names and extraction paths sanitized (no directory traversal); target directory is always `modules/{sanitized_module_name}/`
+- Overwrite protection: never silently clobber an existing directory; explicit "update/replace" required
+- ZIP extraction constrained to the target module directory
 
-### 5.3 Rate Limiting
+### 5.3 Credentials
 
-- GitHub token recommended for high-volume usage
-- Graceful handling of rate limit errors
+- `auth_value` stores the token in the DB (behind FA login) **or** the admin may reference an environment variable instead; docs will recommend env-variable references for shared/CI deployments
+- Tokens never appear in logs, page output, or the download history table
+
+### 5.4 Rate Limiting
+
+- Honored per source type; GitHub rate-limit errors shown with a wait/retry suggestion and a hint to configure/raise token
 
 ---
 
@@ -199,4 +215,5 @@ User clicks "Install" for new module
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
-| 1.0.0 | May 2026 | KSF Development Team | Initial specification |
+| 1.1.0 | Sep 2026 | KSF Development Team | Generalize from fixed ksfraser `ksf_FA_` list to **configurable search targets** (URL + pattern), live **search page**, **git/zip download with branch/tag/commit pinning**, and **DB persistence** for target config + download history/status; auth model scoped to none/bearer/basic; module still download-only (FA native installs) |
+| 1.0.0 | May 2026 | KSF Development Team | Initial specification: fixed ksfraser GitHub/Packagist module listing + download |

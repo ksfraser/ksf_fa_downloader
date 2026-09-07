@@ -6,253 +6,301 @@
 |-------|-------|
 | Document Title | Functional Requirements Specification |
 | Module | ksf_fa_downloader |
-| Version | 1.0.0 |
+| Version | 1.1.0 |
 | Author | KSF Development Team |
-| Last Updated | May 2026 |
+| Last Updated | September 2026 |
 
 ---
 
 ## 1. Functional Requirements
 
-### 1.1 Module Listing
+Requirement ID prefixes:
 
-#### FR-LIST-001: Display Module Registry
+| Prefix | Group |
+|--------|-------|
+| FR-TGT | Search target configuration |
+| FR-SRCH | Search |
+| FR-DL | Download / extraction |
+| FR-REF | Ref pinning & update |
+| FR-STAT | Status & history |
+| FR-AUTH | Authentication |
 
-**Description:** Display a list of all available ksf_FA_* modules.
+---
+
+### 1.1 Search Target Configuration
+
+#### FR-TGT-001: Manage Search Targets
+
+**Description:** Administrator can create, edit, enable/disable, and delete search targets via the Search Targets page.
 
 **Pre-conditions:**
-- User has access to Setup > Download FA Modules
+- User holds `FA_DL_MANAGE` capability
+- DB table `fa_download_targets` exists
 
 **Post-conditions:**
-- Module table displayed
+- Target row created / updated / deleted in `fa_download_targets`
 
-**Output Columns:**
-| Column | Description |
-|--------|-------------|
-| Module | Module name |
-| Description | Module description |
-| Status | Installed/Not Installed |
-| Action | Download/Installed button |
+**Fields:**
+| Field | Type | Rule |
+|-------|------|------|
+| name | text | required, unique, ≤64 chars |
+| source_type | select | one of `github_user`, `github_search`, `generic_listing`, `direct_repo` |
+| base_url | text | required; http(s) scheme only; validated on save |
+| search_pattern | text | optional; fnmatch-style pattern valid |
+| auth_type | select | `none` \| `bearer` \| `basic` |
+| auth_value | password/text | optional; ignored when auth_type = none |
+| enabled | checkbox | default on |
+
+---
+
+#### FR-TGT-002: Interpret Search Target
+
+**Description:** Define how a target's base_url + search_pattern are interpreted per source type.
+
+| source_type | Interpretation |
+|--------------|----------------|
+| `github_user` | Repositories of a GitHub user/org; pattern filters repo names (e.g. `ksf_FA*`, `FA_*`) |
+| `github_search` | GitHub repository search (`q=<pattern>`); base_url pins the user/org scope, or global when not scoped |
+| `generic_listing` | Arbitrary endpoint returning a JSON array/object of repositories (name, description, clone/zip URLs); pattern filters names |
+| `direct_repo` | base_url is the repository itself (or its API object); pattern unused ("search" returns that single repo) |
+
+**Business Rule:** "Unofficial-module analog of FA's official list" — FA native reads one fixed URL/list; here each target is such a list, but admin-defined and aggregatable.
+
+---
+
+#### FR-TGT-003: Per-Target Authentication
+
+**Description:** Each target may carry an auth method applied to its requests.
+
+**Pre-conditions:**
+- Target saved
+
+**Post-conditions:**
+- Requests to that target carry the configured credential
+
+**Handling:**
+| auth_type | Request behavior |
+|-----------|------------------|
+| none | no auth header |
+| bearer | `Authorization: Bearer <token>` |
+| basic | `Authorization: Basic base64(user:pass)` |
+
+**Note:** If `auth_value` is empty but an environment variable matching the target (`GITHUB_TOKEN`, or `<TARGET_NAME>_TOKEN` uppercased) is set, it is used instead. Token never logs.
+
+---
+
+### 1.2 Search
+
+#### FR-SRCH-001: Run Search
+
+**Description:** Search page runs a live query against all enabled targets (or the selected one) and returns normalized module rows.
+
+**Pre-conditions:**
+- At least one enabled target
+- Network reachability; rate limit not exceeded
+
+**Post-conditions:**
+- Result table rendered
+
+**Result row (normalized):**
+| Field | Source |
+|-------|--------|
+| name | repo/module name |
+| description | repo description |
+| html_url / clone_url / archive_url | for downloading |
+| default_branch | default ref if known |
+| updated_at | last repository activity |
+| status | see FR-STAT |
+
+---
+
+#### FR-SRCH-002: Search Syntax Per Source Type
+
+**Description:** Map the pattern to each source type's native query.
+
+| source_type | Query construction |
+|--------------|--------------------|
+| `github_user` | `GET {base}/users/{owner}/repos?per_page=100[&page=N]`; then filter names by pattern |
+| `github_search` | `GET {base}/search/repositories?q={pattern}+user:{owner}` (or global `q={pattern}`); paginate |
+| `generic_listing` | `GET {base}`; parse JSON list; filter names by pattern |
+| `direct_repo` | `GET {base}`; single repo; pattern ignored |
 
 **Business Rules:**
-- Show all modules in registry
-- Group by category if applicable
-- Sort alphabetically by default
+- GitHub pagination followed (up to configured cap, default 100 per page / 3 pages)
+- Non-2xx results surfaced as per-target error (see FR-SRCH-004)
 
 ---
 
-#### FR-LIST-002: Show Installation Status
+#### FR-SRCH-003: Filter / Sort Results
 
-**Description:** Indicate whether each module is already installed.
+**Description:** Search results are filterable and sortable client-side.
 
-**Pre-conditions:**
-- Modules directory exists
-
-**Post-conditions:**
-- Status reflects actual installation state
-
-**Status Values:**
-| Status | Condition |
-|--------|-----------|
-| Installed | Module directory exists in FA modules/ |
-| Not Installed | Module directory does not exist |
+| Filter | Type |
+|--------|------|
+| Search | text (name/description) |
+| Status | All / New / Downloaded / Missing |
+| Sort | name / updated_at / source |
 
 ---
 
-#### FR-LIST-003: Module Search/Filter
+#### FR-SRCH-004: Rate Limit & Error Handling
 
-**Description:** Allow filtering module list.
+**Description:** Gracefully surface source failures and rate limits.
 
-**Pre-conditions:**
-- User viewing module list
-
-**Post-conditions:**
-- List filtered by criteria
-
-**Filter Options:**
-| Filter | Type | Description |
-|--------|------|-------------|
-| Search | text | Filter by module name |
-| Status | dropdown | All/Installed/Not Installed |
+| Scenario | Action |
+|----------|--------|
+| HTTP 403/429 / rate limit | Show "rate limited — add/raise token or retry later" |
+| HTTP 404 | Mark target "not found / pattern matched nothing" |
+| Network / TLS error | Per-target error banner; other targets still run |
 
 ---
 
-### 1.2 Download Functionality
+### 1.3 Download & Extraction
 
-#### FR-DOWN-001: Download from GitHub
+#### FR-DL-001: Download as ZIP Archive
 
-**Description:** Download module from GitHub as ZIP archive.
+**Description:** Download a module's archive and extract into `modules/{name}/`.
 
 **Pre-conditions:**
-- Valid GitHub repository exists
-- Network connectivity available
+- Archive URL available (GitHub `archive/{ref}.zip`, or a vendor download URL)
+- Target directory writable
 
 **Post-conditions:**
-- Module ZIP downloaded to temp directory
-
-**Input:**
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| module_name | string | Module identifier |
-
-**Output:**
-- ZIP file in system temp directory
+- Files extracted; top-level wrapper directory (e.g. `repo-main/`) renamed to the module name
+- Cleanup of temp files
 
 **Process:**
-1. Build GitHub URL
-2. Set headers (User-Agent, optional Authorization)
-3. GET request to repository archive
-4. Save ZIP to temp file
+1. `curl -L --fail` to temp file
+2. Validate ZIP, extract
+3. Strip single top-level directory → `modules/{module_name}`
+4. Ref + metadata recorded (FR-REF, FR-STAT)
+
+**Existence rule:** If `modules/{module_name}` already exists, do not overwrite silently — require explicit `replace`/`update` action.
 
 ---
 
-#### FR-DOWN-002: Extract Module
+#### FR-DL-002: Download via Git (clone / archive)
 
-**Description:** Extract downloaded module to FA modules directory.
+**Description:** Download via git to support ref pinning and subsequent updates.
 
 **Pre-conditions:**
-- ZIP file downloaded
-- modules/ directory writable
+- `git` binary available
+- Public repo (https) or token-authenticated URL
 
 **Post-conditions:**
-- Module files in modules/{module}/
+- Repository present under `modules/{module_name}/` with the requested ref checked out
 
 **Process:**
-1. Open ZIP archive
-2. Extract to modules/ directory
-3. Rename extracted folder to module name
-4. Clean up temp files
+1. `git clone --no-checkout <url> <tmp>` (or `git archive --remote` where supported)
+2. `git checkout <ref>` where ref is default branch, tag, or commit
+3. Move into `modules/{module_name}/`, record ref (FR-REF)
+
+**Existence rule:** same as FR-DL-001 (explicit replace/update required).
 
 ---
 
-#### FR-DOWN-003: Download Status Display
+#### FR-DL-003: Sanitization & Path Safety
 
-**Description:** Show download progress and result.
+**Description:** Module name and extraction path are sanitized before any filesystem operation.
+
+**Business Rules:**
+- Module name must match `[A-Za-z0-9_\-]+`; anything else rejected
+- Extraction confined under the modules directory
+- ZIP entries are checked (no `../`, no absolute paths)
+
+---
+
+### 1.4 Ref Pinning & Update
+
+#### FR-REF-001: Pin Branch / Tag / Commit
+
+**Description:** At download time the admin selects which ref to fetch.
 
 **Pre-conditions:**
 - Download initiated
 
 **Post-conditions:**
-- User informed of result
+- Selected ref validated to exist, then fetched and recorded
 
-**Messages:**
-| Status | Message |
-|--------|---------|
-| Success | "Download complete: {module} has been downloaded. Go to Module Administration to install." |
-| Exists | "Module already exists. Use Module Administration to reinstall." |
-| Failed | "Download failed: {error_message}" |
-
----
-
-#### FR-DOWN-004: Batch Download
-
-**Description:** Download multiple modules in sequence.
-
-**Pre-conditions:**
-- Multiple modules selected
-
-**Post-conditions:**
-- All selected modules downloaded
-
-**Process:**
-1. User selects multiple modules
-2. Loop through selections
-3. Download each module
-4. Report completion status for each
+**Ref types:**
+| Ref type | Validation | Store |
+|----------|------------|-------|
+| branch | exists on remote (git) / default branch (zip) | ref_value |
+| tag | `refs/tags/<tag>` exists | ref_value |
+| commit | commit exists in repo history (after shallow-less clone) | full or short SHA |
 
 ---
 
-### 1.3 GitHub Integration
+#### FR-REF-002: Update Module to a New Ref
 
-#### FR-GIT-001: Repository Access
+**Description:** Re-download an existing module dir at a different ref.
 
-**Description:** Access module repositories from ksfraser GitHub organization.
-
-**Pre-conditions:**
-- GitHub API accessible
-
-**Post-conditions:**
-- Repository data retrieved
-
-**GitHub API Endpoints:**
-| Endpoint | Purpose |
-|----------|---------|
-| GET /repos/ksfraser/{module} | Repository info |
-| GET /repos/ksfraser/{module}/archive/* | Download archive |
+**Business Rules:**
+- Only allowed explicitly (Update button)
+- Old history row superseded (new row with new ref; previous kept for audit)
+- Non-ref-specific local modifications to the module directory are **not** preserved (warning shown)
 
 ---
 
-#### FR-GIT-002: Rate Limit Handling
+### 1.5 Status & History
 
-**Description:** Handle GitHub API rate limits gracefully.
+#### FR-STAT-001: Derive Download Status
 
-**Pre-conditions:**
-- API rate limit approached/exceeded
+**Description:** Status = union of the history DB record and a live scan of the modules directory.
 
-**Post-conditions:**
-- Appropriate error message displayed
-
-**Handling:**
-| Scenario | Action |
-|----------|--------|
-| Unauthenticated, limit low | Suggest adding GITHUB_TOKEN |
-| Authenticated, limit low | Display wait time |
-| Limit exceeded | Display error with retry suggestion |
+| DB history | modules dir exists | Result shown |
+|------------|--------------------|--------------|
+| yes | yes | Downloaded (ref X) |
+| yes | no | Downloaded but directory missing |
+| no | n/a | Not downloaded |
 
 ---
 
-#### FR-GIT-003: GitHub Token Support
+#### FR-STAT-002: Show Status in Search Results
 
-**Description:** Support GitHub authentication for higher rate limits.
-
-**Pre-conditions:**
-- GITHUB_TOKEN environment variable set
-
-**Post-conditions:**
-- Authenticated requests made
-
-**Implementation:**
-```php
-$headers = ['User-Agent: KSF-Downloader'];
-if ($token = getenv('GITHUB_TOKEN')) {
-    $headers[] = 'Authorization: Bearer ' . $token;
-}
-```
+**Description:** Each search-result row embeds its status (FR-STAT-001) without an extra DB round trip per row (batch lookup).
 
 ---
 
-### 1.4 Module Management
+#### FR-HIST-001: Download History Page
 
-#### FR-MGMT-001: Detect Installed Modules
+**Description:** List of download records with columns: module, target, source_url, ref_type, ref_value, extraction_path, status, downloaded_at, last_error.
 
-**Description:** Detect which modules are already installed in FA.
-
-**Pre-conditions:**
-- modules/ directory exists
-
-**Post-conditions:**
-- Installation status accurate
-
-**Detection Logic:**
-```php
-$module_dir = $modules_dir . $module_name;
-if (is_dir($module_dir)) {
-    return 'Installed';
-}
-```
+**Business Rules:**
+- Sort by downloaded_at desc
+- Filter by module name / target / ref type
 
 ---
 
-#### FR-MGMT-002: Version Display
+#### FR-HIST-002: History Actions
 
-**Description:** Show module version when available.
+**Description:** History rows support:
+- **Re-download** the recorded ref
+- **Delete record** (does not modify the module directory)
 
-**Pre-conditions:**
-- Module downloaded
-- Version file exists (composer.json, module.json)
+---
 
-**Post-conditions:**
-- Version displayed in list
+#### FR-HIST-003: Marker File
+
+**Description:** On successful download, write `.ksf_fa_downloader.json` inside the module directory with `{module, source_url, ref_type, ref_value, downloaded_at}`.
+
+**Purpose:** The recorded ref travels with the module directory and survives DB loss. On future searches/history renders the marker is read to display ref when the DB row is missing.
+
+---
+
+### 1.6 Authentication (reuse across features)
+
+#### FR-AUTH-001: Auth Scoping
+
+**Description:** Auth applies per request to a target/source, never globally.
+
+| Mechanism | Support | Notes |
+|-----------|---------|-------|
+| none | 1.1.0 | public sources |
+| bearer token | 1.1.0 | GitHub PAT / API keys |
+| HTTP basic | 1.1.0 | simple login sites |
+| OAuth2 authorization code | out of scope | per-site, brittle |
+| HTML form / session cookie | out of scope | per-site scraping |
 
 ---
 
@@ -262,25 +310,28 @@ if (is_dir($module_dir)) {
 
 | Requirement | Target | Description |
 |-------------|--------|-------------|
-| Page load | < 1s | Module list display |
-| Download | < 30s per module | Network-dependent |
-| Extraction | < 5s | ZIP extraction |
+| Search run (per target) | < 5 s | network-dependent; GitHub pagination cap applied |
+| ZIP download | < 30 s per module | network-dependent |
+| ZIP extraction | < 5 s | typical module size |
+| git clone | network-dependent | shallow clone default (`--depth 1`) unless commit pinning requires full history |
 
 ### 2.2 Security
 
 | Requirement | Implementation |
 |-------------|----------------|
-| Source validation | Only ksfraser org repositories |
-| File path sanitization | No directory traversal |
-| Token handling | Environment variable only |
+| Source trust | Targets admin-only; URLs validated at save (http/https) |
+| Path safety | Sanitized module names; no traversal; ZIP entry checks |
+| Credentials | Never logged/rendered; env-var override supported; stored behind FA auth |
+| Overwrites | Explicit replace/update only; analysis of impact on `fa_downloads` |
 
 ### 2.3 Error Recovery
 
 | Scenario | Recovery |
-|----------|---------|
-| Download interrupted | Retry download |
-| Extraction failed | Rollback partial extraction |
-| Network timeout | Display error, allow retry |
+|----------|----------|
+| Download interrupted | Temp file discarded; status = failed with error message | 
+| Extraction failed | Partial extraction rolled back (target dir removed if newly created) |
+| Ref invalid | Rejected before download; helpful message listing available refs |
+| Rate limited | Banner with wait/retry, token hint |
 
 ---
 
@@ -288,4 +339,5 @@ if (is_dir($module_dir)) {
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
-| 1.0.0 | May 2026 | KSF Development Team | Initial specification |
+| 1.1.0 | Sep 2026 | KSF Development Team | Generalized to configurable search targets (URL + pattern), live search page, zip/git downloads with branch/tag/commit pinning, DB-backed `fa_download_targets` + `fa_downloads` for config/status/history, marker file, none/bearer/basic auth model |
+| 1.0.0 | May 2026 | KSF Development Team | Initial specification: fixed ksfraser module list, GitHub/Packagist download, env token |

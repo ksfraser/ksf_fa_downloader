@@ -6,9 +6,9 @@
 |-------|-------|
 | Document Title | Technical Architecture Specification |
 | Module | ksf_fa_downloader |
-| Version | 1.0.0 |
+| Version | 1.1.0 |
 | Author | KSF Development Team |
-| Last Updated | May 2026 |
+| Last Updated | September 2026 |
 
 ---
 
@@ -16,325 +16,194 @@
 
 ### 1.1 Design Philosophy
 
-The `ksf_fa_downloader` module follows FrontAccounting's native module patterns while providing GitHub/Packagist integration for module acquisition. It is a utility module that enhances the module discovery experience without modifying core FA functionality.
+`ksf_fa_downloader` is a FrontAccounting extension that lets administrators
+**discover, search, download, and track** FA modules from **user-configured
+sources** ("search targets"). It is download-only by design: FA's native
+Module Administration owns install/activate. The v1.1 rewrite replaced the v1
+hardcoded `ksfraser` GitHub/Packagist list with a full DI-friendly PSR-4 stack
+behind a front controller, following the KSF module conventions (PHP 7.3
+floor, `declare(strict_types=1)`, SOLID/SRP, traits over inheritance, tests
+over `ArrayDbAdapter`/FAMock).
 
 ### 1.2 Module Structure
 
 ```
 ksf_fa_downloader/
-├── hooks.php                      # FA lifecycle hooks
+├── hooks.php                        # FA hook class (install_options/access/activate/upgrade_module)
 ├── pages/
-│   └── download.php               # UI page renderer
-├── includes/
-│   ├── ksf_fa_downloader.php      # Helper functions
-│   └── downloader.inc             # Download logic
-├── sql/                           # (empty - no DB tables)
+│   └── controller.php               # Front controller (?view=targets|search|history)
+├── bin/
+│   └── check-upgrades.php           # Cron/CLI upgrade check (mysqli adapter)
+├── src/
+│   └── Ksfraser/FADownloader/
+│       ├── Bootstrap.php            # Composition root (lazy singletons)
+│       ├── Contract/                # DbAdapter, HttpClient, Source, AuthStrategy interfaces
+│       ├── Db/                      # FaDbAdapter, ArrayDbAdapter, CliMysqliDbAdapter
+│       ├── Model/                   # SearchTarget, DownloadRecord, ModuleInfo
+│       ├── Repository/              # TargetRepository, DownloadRepository (+ SqlHelperTrait)
+│       ├── Auth/                    # NoneAuth, BearerAuth, BasicAuth, AuthFactory
+│       ├── Http/                    # CurlHttpClient
+│       ├── Source/                  # github_user/search/generic_listing/direct_repo + SourceFactory
+│       ├── Service/                 # ModuleScanner, ModuleDownloader, StatusService, UpgradeCheckService
+│       ├── UI/                      # Form, SimpleTable, MasterTable, Messages, Targets/Search/History View
+│       └── Util/                    # ModuleName, Refs, Git, MarkerFile
+├── sql/
+│   ├── 01_fa_download_targets.sql   # Target configuration
+│   └── 02_fa_downloads.sql          # Download history/status
 ├── tests/
 │   ├── bootstrap.php
-│   └── Unit/
-│       └── DownloaderTest.php
-└── ProjectDcs/
-    └── ProjectDcs/
+│   └── Unit/                        # Repository/Service/UI/Upgrade-check suites + Support doubles
+├── ProjectDcs/                      # BRS, FRS, RTM, Test Plan, UAT Plan, Use Case, Architecture
+└── composer.json                    # PSR-4 Ksfraser\FADownloader\ -> src/...
 ```
 
 ### 1.3 Component Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                         FrontAccounting                            │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│  ┌─────────────────────────────────────────────────────────────┐ │
-│  │                  hooks.php                                   │ │
-│  │  - FA lifecycle hooks                                       │ │
-│  │  - Page registration (Setup > Download FA Modules)          │ │
-│  └───────────────────────────┬─────────────────────────────────┘ │
-│                              │                                   │
-│  ┌──────────────────────────▼─────────────────────────────────┐ │
-│  │              pages/download.php                              │ │
-│  │  - FA page rendering (page(), end_page())                   │ │
-│  │  - Module list display                                      │ │
-│  │  - Download button handling                                 │ │
-│  └───────────────────────────┬─────────────────────────────────┘ │
-│                              │                                   │
-│  ┌───────────────────────────▼─────────────────────────────────┐ │
-│  │              includes/downloader.inc                         │ │
-│  │  - fa_downloader_render_page()                              │ │
-│  │  - fa_downloader_download_module()                          │ │
-│  │  - Module listing logic                                     │ │
-│  └───────────────────────────┬─────────────────────────────────┘ │
-│                              │                                   │
-│  ┌───────────────────────────▼─────────────────────────────────┐ │
-│  │              GitHub/Packagist API                            │ │
-│  │  - Repository listing                                       │ │
-│  │  - ZIP download                                             │ │
-│  │  - Module extraction                                        │ │
-│  └─────────────────────────────────────────────────────────────┘ │
-│                                                                  │
-└─────────────────────────────────────────────────────────────────┘
+                       FrontAccounting (FA core)
+                                    │
+              ┌─────────────────────┴──────────────────────┐
+              │               hooks.php (hook class)        │
+              │  install_options  → System > Setup entries   │
+              │  install_access   → SS_FA_DOWNLOADER + caps  │
+              │  activate_extension → update_databases(sql/) │
+              │  upgrade_module   → UpgradeCheckService      │
+              └─────────────────────┬──────────────────────┘
+                                    │
+         ┌──────────────────────────┴──────────────────────────┐
+         │                 pages/controller.php                │
+         │  SA_OPEN + add_access_extensions(); capability gates │
+         │  POST: save_target|edit_*/delete_*|download_*        │
+         │  GET : view=targets|search|history                   │
+         └──────────────────────────┬──────────────────────────┘
+                                    │
+              ┌─────────────────────┴─────────────────────┐
+              │             Bootstrap (composition root)  │
+              │  db(TB_PREF), scanner(modules dir),       │
+              │  targets/downloads repos, downloader,     │
+              │  upgrades, httpClient/authFactory/        │
+              │  sourceFactory, 3 views                    │
+              └──────┬─────────────────────────┬──────────┘
+                     │                         │
+        ┌────────────▼───────────┐   ┌─────────▼─────────────┐
+        │  Repository layer       │   │   Service layer        │
+        │  TargetRepository       │   │   ModuleScanner        │
+        │  DownloadRepository     │   │   ModuleDownloader     │
+        │  (SqlHelperTrait SQL)   │   │   StatusService        │
+        │                         │   │   UpgradeCheckService  │
+        │  DbAdapterInterface ◄───┼───┤  (SourceFactory →      │
+        │   • FaDbAdapter (FA)    │   │    GitHub*Source,      │
+        │   • ArrayDbAdapter      │   │    GenericListing,     │
+        │     (tests)             │   │    DirectRepo)         │
+        │   • CliMysqli (cron)    │   └───────┬───────────────┘
+        └─────────────────────────┘           │
+                                    ┌────────▼───────────────┐
+                                    │  UI views (SRP)        │
+                                    │  Form/SimpleTable/     │
+                                    │  MasterTable/Messages │
+                                    └────────────────────────┘
 ```
 
 ---
 
-## 2. Core Components
+## 2. Key Architectural Decisions
 
-### 2.1 hooks.php
+### 2.1 FA runtime uses native `db_*` only
 
-FrontAccounting lifecycle hooks for module registration.
+All database access inside FA flows through `DbAdapterInterface`
+(`fetchAssoc`-style: `escape`, `query`, `fetchAll`, `fetchOne`, `lastInsertId`).
+The FA runtime injects **`FaDbAdapter`**, which delegates every call to FA's
+procedural `db_query`/`db_escape`/`db_fetch_assoc`/`db_insert_id` — no PDO, no
+raw mysqli. `ArrayDbAdapter` is an in-memory double for tests that understands
+only the narrow SQL dialect the repositories emit (single-row insert/update,
+equality/`IS NULL` WHERE). `CliMysqliDbAdapter` is used solely by the cron CLI
+where no FA session exists.
 
-```php
-// Module installation hook
-function ksf_fa_downloader_install() { ... }
+### 2.2 Front controller + SRP views
 
-// Module activation hook
-function ksf_fa_downloader_init() { ... }
+One entry page `pages/controller.php` routes on `view` and interprets POSTed
+actions. Rendering is delegated to SRP view classes (`TargetsView`,
+`SearchView`, `HistoryView`) that emit through the `Form`/`SimpleTable`/
+`Messages` components; `MasterTable` prefers the shared
+`Ksfraser\Frontaccounting\HTML\MasterSummaryTable` when autoloadable and falls
+back to the bundled `SimpleTable` so the module stays standalone.
 
-// Page registration
-add_access_hook(...);
-add_module_options_tab(...);
-```
+### 2.3 `upgrade_module` cross-module hook + cron CLI
 
-### 2.2 pages/download.php
+`hooks_ksf_fa_downloader::upgrade_module()` answers the FA cross-module hook
+with `UpgradeCheckService::checkAll()`. The identical engine is wired to the
+History page "Check for Upgrades" button and to `bin/check-upgrades.php` for
+cron. Each result row carries `module_name`, installed/latest refs, and a
+`state` in {`ok`, `not_checkable`, `installed_ref_unknown`, `error`}.
 
-FA page renderer with download functionality.
+### 2.4 Auth scoping & token precedence
 
-```php
-// Render the module download page
-page(_("Download FA Modules"), false, false, "", "");
-fa_downloader_render_page();
-end_page();
-```
+Auth strategies are per-target (`none`/`bearer`/`basic`). Token resolution
+priority: `<TARGET_NAME>_TOKEN` env → `GITHUB_TOKEN` env → configured
+`auth_value`. Zip downloads (codeload) deliberately carry **no** auth headers.
 
-### 2.3 includes/downloader.inc
+### 2.5 Status = DB history ∪ modules-dir scan
 
-Download logic and module listing.
-
-```php
-// Main page renderer
-function fa_downloader_render_page() { ... }
-
-// Download a module
-function fa_downloader_download_module($module_name) { ... }
-
-// Check if module exists
-function fa_downloader_module_exists($module_name) { ... }
-```
-
-### 2.4 includes/ksf_fa_downloader.php
-
-Utility helper functions.
-
-```php
-// Check if module directory exists in FA modules/
-function fa_downloader_module_exists(string $module_name): bool { ... }
-```
+`StatusService` unions `fa_downloads` history with a `ModuleScanner` pass over
+`modules/`, reading the `.ksf_fa_downloader.json` marker (ref travels with the
+directory and survives DB loss). The same union feeds the upgrade checker.
 
 ---
 
-## 3. Data Flow
+## 3. Database Model
 
-### 3.1 Page Load Flow
+| Table | Purpose | Key Columns |
+|-------|---------|-------------|
+| `fa_download_targets` | Search-target config | id, name (unique), source_type, base_url, search_pattern, auth_type, auth_value, enabled |
+| `fa_downloads` | Append-only download log | id, target_id, module_name, source_url, ref_type, ref_value, extraction_path, status (downloaded/failed), downloaded_at, last_error |
 
-```
-FA navigates to Download FA Modules
-    │
-    ▼
-pages/download.php loads
-    │
-    ▼
-FA page structure initialized
-    │
-    ▼
-fa_downloader_render_page() called
-    │
-    ▼
-Includes downloader.inc
-    │
-    ▼
-Fetches module list from GitHub
-    │
-    ▼
-Checks installation status
-    │
-    ▼
-Renders module table
-    │
-    ▼
-FA page footer
-```
-
-### 3.2 Download Flow
-
-```
-User clicks Download button
-    │
-    ▼
-Form submits module name
-    │
-    ▼
-fa_downloader_download_module() called
-    │
-    ▼
-Check if already downloaded
-    │
-    ▼
-Build GitHub URL: github.com/ksfraser/{module}
-    │
-    ▼
-Download ZIP from GitHub
-    │
-    ├── With token: Bearer authentication
-    └── Without token: Anonymous
-    │
-    ▼
-Extract ZIP to modules/{module}/
-    │
-    ▼
-Verify extraction success
-    │
-    ▼
-Display success message
-    │
-    ▼
-Refresh module list with new status
-```
+Tables are created with the hardcoded `0_` prefix in `sql/` (FA `db_import`
+does not resolve `@TB_PREF@`); PHP resolves `TB_PREF` at runtime.
 
 ---
 
-## 4. Module Registry
+## 4. Security Model
 
-### 4.1 Hardcoded Module List
-
-```php
-$available_modules = [
-    'ksf_FA_Assets' => [
-        'description' => 'Equipment assets with depreciation',
-        'source' => 'github',
-        'repo' => 'ksfraser/ksf_FA_Assets',
-    ],
-    'ksf_FA_Subscriptions' => [
-        'description' => 'On-demand recurring billing',
-        'source' => 'github',
-        'repo' => 'ksfraser/ksf_FA_Subscriptions',
-    ],
-    // ... more modules
-];
-```
-
-### 4.2 Module Source Mapping
-
-| Source | Download Method | URL Pattern |
-|--------|-----------------|-------------|
-| github | GitHub API ZIP | `https://github.com/ksfraser/{module}/archive/refs/heads/main.zip` |
-| packagist | Composer | `composer require ksfraser/{module}` |
+| Area | Mechanism |
+|------|-----------|
+| Page access | `$page_security = 'SA_OPEN'` (logged-in FA users) + `add_access_extensions()` |
+| Capabilities | `SS_FA_DOWNLOADER = 155 << 8`; areas `FA_DL_MANAGE` (targets CRUD), `FA_DL_DOWNLOAD` (search/download), `FA_DL_VIEW` (history/upgrade check); mutating actions gated via `user_check_access()` |
+| Module names | `ModuleName::sanitize()` — `[A-Za-z0-9_\-]+` only; extraction confined under `modules/` |
+| Credentials | `auth_value` stored behind FA login; masked (`********`) in forms; tokens never logged/rendered; env-var override recommended |
 
 ---
 
-## 5. GitHub Integration
+## 5. Dependencies
 
-### 5.1 API Endpoints
-
-```php
-// Get repository info
-GET https://api.github.com/repos/ksfraser/{module}
-
-// Download ZIP
-GET https://github.com/ksfraser/{module}/archive/refs/heads/main.zip
-```
-
-### 5.2 Rate Limiting
-
-| Method | Limit | Window |
-|--------|-------|--------|
-| Unauthenticated | 60 | per hour |
-| Authenticated (token) | 5000 | per hour |
-
-### 5.3 Token Configuration
-
-```php
-// In environment or config
-$GITHUB_TOKEN = 'ghp_xxx...';
-
-// Usage
-curl_setopt($ch, CURLOPT_HTTPHEADER, [
-    'Authorization: Bearer ' . $GITHUB_TOKEN,
-]);
-```
+| Dependency | Purpose | Notes |
+|------------|---------|-------|
+| PHP ≥ 7.3 | Runtime floor | composer platform pinned 7.3.21 |
+| ext-curl | HTTP + downloads | PHP 8 bundles |
+| ext-zip | ZIP extraction | |
+| ext-mysqli | CLI adapter | cron/CLI only |
+| git binary | git transport + ls-remote | optional (zip path is the default) |
+| ksf-fa-common | Shared HTML `MasterSummaryTable` | optional; bundled `SimpleTable` fallback |
+| FAMock + PHPUnit (dev) | Tests | tests only |
 
 ---
 
-## 6. File System Operations
+## 6. Testing
 
-### 6.1 Module Directory
+PHPUnit 10 over a `tests/bootstrap.php` that loads Composer autoload + FAMock,
+exercising:
+- Repository CRUD against `ArrayDbAdapter` (table prefix `0_`).
+- `StatusService`/`UpgradeCheckService` against scratch modules dirs + marker
+  files and scripted `FakeSource`/`FakeSourceFactory`/`StubHttpClient` doubles.
+- View smoke renders through the bundled fallback components.
+- `Bootstrap` modules-dir resolution + `FA_MODULES_DIR` override.
 
-```php
-$modules_dir = dirname(__FILE__) . '/../../modules/';
-// Result: {FA_ROOT}/modules/
-```
-
-### 6.2 Extraction
-
-```php
-// Extract downloaded ZIP
-$zip = new ZipArchive();
-$zip->open($tmp_file);
-$zip->extractTo($modules_dir);
-$zip->close();
-
-// Rename extracted folder to module name
-$extracted = $modules_dir . $module . '-main';
-if (is_dir($extracted)) {
-    rename($extracted, $modules_dir . $module);
-}
-```
+Run: `vendor/bin/phpunit --no-coverage` (32 tests / 89 assertions as of 1.1.0).
 
 ---
 
-## 7. Dependencies
-
-### 7.1 PHP Extensions
-
-| Extension | Purpose |
-|-----------|---------|
-| curl | HTTP requests to GitHub |
-| zip | ZIP extraction |
-
-### 7.2 FrontAccounting Functions
-
-| Function | Purpose |
-|----------|---------|
-| `page()` | Initialize FA page |
-| `end_page()` | Close FA page |
-| `add_access_hook()` | Permission check |
-| `add_module_options_tab()` | Menu registration |
-| `db_query()` | Database operations (if needed) |
-
----
-
-## 8. Error Handling
-
-### 8.1 Download Errors
-
-| Error | Handling |
-|-------|----------|
-| Network failure | Display error message, suggest retry |
-| Rate limited | Suggest using GitHub token |
-| Module not found | Remove from registry or mark unavailable |
-| Extraction failed | Rollback, display error |
-
-### 8.2 Overwrite Protection
-
-```php
-if (is_dir($modules_dir . $module)) {
-    display_message("Module already exists. Use Module Administration to reinstall.");
-    return;
-}
-```
-
----
-
-## 9. Revision History
+## 7. Revision History
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
-| 1.0.0 | May 2026 | KSF Development Team | Initial specification |
+| 1.1.0 | Sep 2026 | KSF Development Team | PSR-4 rewrite: front controller + SRP UI views, configured search targets (4 source types), zip/git downloads with ref pinning, `fa_download_targets`/`fa_downloads` persistence, marker file, status/upgrade-check service (`upgrade_module` hook + cron CLI), capability-based security |
+| 1.0.0 | May 2026 | KSF Development Team | Initial specification: hardcoded ksfraser module list, single download page (`pages/download.php`, `includes/`) |

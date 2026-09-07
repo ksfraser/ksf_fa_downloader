@@ -6,9 +6,9 @@
 |-------|-------|
 | Document Title | Test Plan |
 | Module | ksf_fa_downloader |
-| Version | 1.0.0 |
+| Version | 1.1.0 |
 | Author | KSF Development Team |
-| Last Updated | May 2026 |
+| Last Updated | September 2026 |
 
 ---
 
@@ -16,248 +16,144 @@
 
 ### 1.1 Scope
 
-**In Scope:**
-- Download logic
-- Module listing
-- Status detection
-- GitHub integration
+**In Scope (unit, `tests/Unit/`, PHPUnit 10 + ArrayDbAdapter/FAMock):**
+- Target repository CRUD + unique-name enforcement
+- Download history repository (append, newest-first, failure rows)
+- Status derivation (marker-backed / history fallback / missing)
+- Upgrade-check engine (states, enabled-target filtering, caching)
+- View smoke rendering through bundled fallback components
+- Bootstrap modules-dir resolution + `FA_MODULES_DIR` override
 
-**Out of Scope:**
-- FA native module installation
-- Module dependencies
-- Module configuration
+**In Scope (E2E against the live FA instance — see UAT Plan):**
+- Target CRUD from the UI, search + download (zip/git), history page,
+  upgrade check button + cron CLI.
 
----
+**Out of Scope (unit):**
+- Live network calls (github.com; all transport is double-injected)
+- FA native install/activate (owned by FA core)
+- Composer install inside downloaded modules
 
-## 2. Test Cases
+### 1.2 Tooling
 
-### 2.1 Download Tests
-
-#### TC-DOWN-001: Module Exists Detection
-
-**Test ID:** TC-DOWN-001  
-**Priority:** High
-
-**Steps:**
-1. Check if module directory exists
-2. Assert detection works correctly
-
-**Test Data:**
-```php
-// Setup: Create test module directory
-mkdir('/tmp/modules/test_module');
-
-// Test
-$result = fa_downloader_module_exists('test_module');
-assert($result === true);
-
-// Cleanup
-rmdir('/tmp/modules/test_module');
-```
-
-**Expected Result:** Function returns true when directory exists
+`composer require-dev`: `phpunit/phpunit ^10`, `ksfraser/famock`.
+Run: `vendor/bin/phpunit --no-coverage` (or with Xdebug on, plain
+`vendor/bin/phpunit`). Expected green baseline: **32 tests / 89 assertions**.
 
 ---
 
-#### TC-DOWN-002: Module Not Exists Detection
+## 2. Unit Test Cases
 
-**Test ID:** TC-DOWN-002  
-**Priority:** High
+### 2.1 Repository — targets
 
-**Steps:**
-1. Check non-existent module
-2. Assert detection returns false
+#### TC-TGT-001: Insert assigns id and persists row
+Class `TargetRepositoryTest::testInsertPersistsRowAndAssignsId`. Seed empty
+`0_fa_download_targets`; insert `SearchTarget`; assert id 1, `findAll` returns
+1, stored row columns match.
 
-**Expected Result:** Function returns false when directory doesn't exist
+#### TC-TGT-002: Empty optional columns stored as NULL
+`testInsertStoresNullForEmptyOptionalColumns` — `search_pattern` and
+`auth_value` become SQL `NULL`.
 
----
+#### TC-TGT-003: Table name uses configured prefix
+`testTableViewUsesConfiguredPrefix` — `tableName()` = `{TB_PREF}fa_download_targets`
+(under FAMock TB_PREF = `0_`).
 
-#### TC-DOWN-003: GitHub ZIP Download
+#### TC-TGT-004: findById / findByName / miss
+`testFindByIdAndByName`.
 
-**Test ID:** TC-DOWN-003  
-**Priority:** High
+#### TC-TGT-005: Duplicate name rejected on insert
+`testDuplicateNameIsRejected` — `DownloaderException` expected.
 
-**Pre-conditions:**
-- Valid GitHub repository
+#### TC-TGT-006: Rename to existing name rejected on update
+`testRenameToExistingNameIsRejected`.
 
-**Steps:**
-1. Request ZIP archive from GitHub
-2. Assert response is ZIP file
-3. Assert file saved to temp
+#### TC-TGT-007: Update persists all mutable fields
+`testUpdatePersistsAllMutableFields` — source type, base URL, disabled flag.
 
-**Expected Result:** ZIP downloaded successfully
+#### TC-TGT-008: Delete removes row
+`testDeleteRemovesRow`.
 
----
+### 2.2 Repository — history
 
-#### TC-DOWN-004: ZIP Extraction
+#### TC-HIST-001: Record appends with sequence ids
+`DownloadRepositoryTest::testRecordAppendsRowsWithSequenceIds`.
 
-**Test ID:** TC-DOWN-004  
-**Priority:** High
+#### TC-HIST-002: Failed download persists status + error
+`testRecordFailurePersistsStatusAndError`.
 
-**Steps:**
-1. Create sample ZIP with structure:
-   ```
-   module-main/
-       ├── hooks.php
-       └── module.json
-   ```
-2. Extract to modules directory
-3. Assert files extracted to modules/module-main/
+#### TC-HIST-003: Latest by module = highest id
+`testLatestByModuleReturnsHighestId` (fallback null for unknown).
 
-**Expected Result:** ZIP extracted correctly
+#### TC-HIST-004: findByModule filters + newest-first
+`testFindByModuleFiltersAndSortsNewestFirst`.
 
----
+#### TC-HIST-005: Distinct module names
+`testDistinctModuleNames`.
 
-#### TC-DOWN-005: Rename Extracted Folder
+### 2.3 Status & Upgrade Check
 
-**Test ID:** TC-DOWN-005  
-**Priority:** High
+#### TC-STAT-001..004
+`StatusServiceTest`: marker-backed status; installed-without-marker has no
+ref; history fills ref fallback; summary unions disk + history.
 
-**Steps:**
-1. Extract ZIP to temp location
-2. Rename extracted folder to module name
-3. Assert folder name matches module
+#### TC-UPG-001..005
+`UpgradeCheckServiceTest`: index collation + cache; disabled targets skipped;
+upgrade detected on ref mismatch; up-to-date when equal; `not_checkable`
+when a source has no ref semantics; `checkAll` covers installed + history.
 
-**Expected Result:** Folder renamed correctly
+### 2.4 UI + Composition
 
----
+#### TC-UI-001..003
+`ViewRenderTest`: Targets/Search/History views render (captured output);
+`postedAction`/`postedDownload`/`postedCheck` parsing; history merge column.
 
-### 2.2 Module Listing Tests
+#### TC-BOOT-001..003
+`BootstrapTest`: default modules dir resolution; `FA_MODULES_DIR` override;
+trailing-slash trim.
 
-#### TC-LIST-001: Display Module Table
+### 2.5 Support doubles
 
-**Test ID:** TC-LIST-001  
-**Priority:** High
-
-**Steps:**
-1. Render page with mock modules
-2. Assert table contains module rows
-3. Assert status column present
-
-**Expected Result:** Table renders with all modules
-
----
-
-#### TC-LIST-002: Filter Installed Modules
-
-**Test ID:** TC-LIST-002  
-**Priority:** Medium
-
-**Steps:**
-1. Set up with some modules installed
-2. Filter by "Installed"
-3. Assert only installed shown
-
-**Expected Result:** Filter works correctly
+`tests/Unit/Support/`: `StubHttpClient` (scripted GET/download),
+`FakeSource` (ModuleInfo list + `latestRef`), `FakeSourceFactory`
+(per-target-name resolution, `*` fallback).
 
 ---
 
-#### TC-LIST-003: Filter Not Installed Modules
+## 3. Integration Test Cases (manual, network + live FA)
 
-**Test ID:** TC-LIST-003  
-**Priority:** Medium
-
-**Steps:**
-1. Set up with some modules installed
-2. Filter by "Not Installed"
-3. Assert only not-installed shown
-
-**Expected Result:** Filter works correctly
-
----
-
-### 2.3 Error Handling Tests
-
-#### TC-ERR-001: Network Timeout Handling
-
-**Test ID:** TC-ERR-001  
-**Priority:** High
-
-**Steps:**
-1. Simulate network timeout
-2. Assert error message returned
-3. Assert no partial files left
-
-**Expected Result:** Graceful error handling
+| TC | Scenario | Steps | Expected |
+|----|----------|-------|----------|
+| TC-DL-001 | ZIP download path | Configure a github_user target; search a real repo; download; confirm extract + marker | module dir + `.ksf_fa_downloader.json` + history row `downloaded` |
+| TC-DL-002 | Git transport | Use a target whose `downloadUrl()` is '' (non-GitHub host) | `git clone`/`archive` used; ref checked out |
+| TC-DL-003 | Ref pinning | Download at a tag then at a commit | `fa_downloads` rows carry the pinned ref_type/value |
+| TC-DL-004 | Overwrite protection | Attempt download of an existing module dir | `DownloaderException` "already exists"; no clobber |
+| TC-DL-005 | Failure history | Point target at an unreachable URL; search/download | `failed` row with `last_error`; page not crashed |
+| TC-UPG-006 | Upgrade check button + CLI | History page "Check for Upgrades"; `php bin/check-upgrades.php` | identical result rows; CLI exit 0 (1 on errored check) |
+| TC-HOOK-001 | `upgrade_module` hook | Invoke hook from another extension/cron | `UpgradeCheckService::checkAll()` array returned |
 
 ---
 
-#### TC-ERR-002: Rate Limit Response
+## 4. Traceability Matrix
 
-**Test ID:** TC-ERR-002  
-**Priority:** Medium
-
-**Steps:**
-1. Simulate GitHub 403 response
-2. Assert appropriate error message
-3. Assert token suggestion if applicable
-
-**Expected Result:** Rate limit message displayed
-
----
-
-#### TC-ERR-003: Already Exists Message
-
-**Test ID:** TC-ERR-003  
-**Priority:** High
-
-**Steps:**
-1. Attempt download of installed module
-2. Assert message: "Module already exists"
-
-**Expected Result:** No download attempted, message shown
+| Requirement | Unit Test(s) | Integration TC(s) |
+|-------------|--------------|--------------------|
+| FR-TGT-001 | TC-TGT-001..008 | UAT-TGT-001 |
+| FR-TGT-002 | TC-UPG-002 | UAT-SRCH-001 |
+| FR-TGT-003 | (SourceFactory contract) | UAT-TGT-002 |
+| FR-SRCH-001 | TC-UPG-001 | UAT-SRCH-001 |
+| FR-SRCH-004 | TC-UPG-002 (resilience) | TC-DL-005 |
+| FR-DL-001..003 | (transport via doubles) | TC-DL-001..005 |
+| FR-REF-001 / 002 | TC-HIST-003 | TC-DL-003 / TC-DL-004 |
+| FR-STAT-001 | TC-STAT-001..004 | UAT-STAT-001 |
+| FR-HIST-001..003 | TC-HIST-001..005, TC-UI | UAT-STAT-001 |
+| FR-AUTH-001 | — | UAT-SEC-001 |
+| `upgrade_module` + CLI | TC-UPG-001..005 | TC-UPG-006, TC-HOOK-001 |
 
 ---
 
-### 2.4 Integration Tests
-
-#### TC-INT-001: Full Download Flow
-
-**Test ID:** TC-INT-001  
-**Priority:** Critical
-
-**Pre-conditions:**
-- Valid test repository
-- Write access to test modules directory
-
-**Steps:**
-1. Start with clean modules directory
-2. Call download function for test module
-3. Assert module extracted
-4. Assert files present
-
-**Expected Result:** Complete flow successful
-
----
-
-#### TC-INT-002: Concurrent Download Prevention
-
-**Test ID:** TC-INT-002  
-**Priority:** Low
-
-**Steps:**
-1. Start download
-2. Attempt same download again
-3. Assert second fails or waits
-
-**Expected Result:** No conflicts
-
----
-
-## 3. Traceability Matrix
-
-| Requirement | Test Case |
-|-------------|-----------|
-| FR-LIST-001 | TC-LIST-001, TC-LIST-002, TC-LIST-003 |
-| FR-DOWN-001 | TC-DOWN-003, TC-INT-001 |
-| FR-DOWN-002 | TC-DOWN-004, TC-DOWN-005 |
-| FR-DOWN-003 | TC-DOWN-001, TC-DOWN-002, TC-ERR-003 |
-| FR-GIT-002 | TC-ERR-002 |
-
----
-
-## 4. Revision History
+## 5. Revision History
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
+| 1.1.0 | Sep 2026 | KSF Development Team | Rewritten for the PSR-4 architecture: repo/service/UI unit suites, scripted source doubles, integration & hook scenarios; supersedes the v1.0 procedural test cases |
 | 1.0.0 | May 2026 | KSF Development Team | Initial test plan |

@@ -1,0 +1,363 @@
+<?php
+/**
+ * ModuleDownloader — performs the actual download+extract into modules/.
+ *
+ * Pipeline (FR-DL-001..003, FR-REF-001):
+ *   1. validate module name + requested ref,
+ *   2. pick transport — zip archive URL when available, else `git clone`,
+ *   3. extract to a temp dir, strip the wrapper directory (GitHub `{repo}-{branch}`),
+ *   4. move contents into <modules_dir>/<module_name>,
+ *   5. write the `.ksf_fa_downloader.json` provenance marker,
+ *   6. append a fa_downloads history row (downloaded|failed).
+ *
+ * On any failure a 'failed' history row is recorded and the exception is
+ * rethrown so the UI layer can present/record the outcome.
+ *
+ * Runtime is PHP 7.3.
+ *
+ * @package Ksfraser\FADownloader\Service
+ * @since 1.1.0
+ */
+
+declare(strict_types=1);
+
+namespace Ksfraser\FADownloader\Service;
+
+use Ksfraser\FADownloader\Contract\HttpClientInterface;
+use Ksfraser\FADownloader\Exception\DownloaderException;
+use Ksfraser\FADownloader\Model\DownloadRecord;
+use Ksfraser\FADownloader\Model\ModuleInfo;
+use Ksfraser\FADownloader\Model\SearchTarget;
+use Ksfraser\FADownloader\Repository\DownloadRepository;
+use Ksfraser\FADownloader\Source\SourceFactory;
+use Ksfraser\FADownloader\Util\Git;
+use Ksfraser\FADownloader\Util\MarkerFile;
+use Ksfraser\FADownloader\Util\ModuleName;
+use Ksfraser\FADownloader\Util\Refs;
+
+class ModuleDownloader
+{
+    /** @var HttpClientInterface */
+    private $httpClient;
+
+    /** @var ModuleScanner */
+    private $scanner;
+
+    /** @var DownloadRepository */
+    private $downloads;
+
+    /** @var SourceFactory */
+    private $sources;
+
+    /**
+     * @param HttpClientInterface $httpClient
+     * @param ModuleScanner       $scanner
+     * @param DownloadRepository  $downloads
+     * @param SourceFactory       $sources
+     */
+    public function __construct(
+        HttpClientInterface $httpClient,
+        ModuleScanner $scanner,
+        DownloadRepository $downloads,
+        SourceFactory $sources
+    ) {
+        $this->httpClient = $httpClient;
+        $this->scanner = $scanner;
+        $this->downloads = $downloads;
+        $this->sources = $sources;
+    }
+
+    /**
+     * Download a module into the FA modules directory and record history.
+     *
+     * @param SearchTarget $target
+     * @param ModuleInfo   $module
+     * @param string       $refType  Override ref type ('', default from module)
+     * @param string       $refValue Override ref value
+     * @return DownloadRecord
+     *
+     * @throws DownloaderException On any download/extraction failure.
+     */
+    public function download(
+        SearchTarget $target,
+        ModuleInfo $module,
+        string $refType = '',
+        string $refValue = ''
+    ): DownloadRecord {
+        $name = ModuleName::sanitize($module->getName());
+
+        if ($refType === '') {
+            $refType = $module->getRefType();
+            $refValue = $module->getRefValue();
+        }
+        Refs::validate($refType, $refValue);
+
+        if ($this->scanner->directoryExists($name)) {
+            throw new DownloaderException(
+                'Module directory "' . $name . '" already exists in '
+                . $this->scanner->modulesDir() . '.'
+            );
+        }
+
+        $tmpDir = $this->makeTempDir();
+        $finalDir = $this->scanner->moduleDir($name);
+        $error = '';
+
+        try {
+            $this->extractInto($target, $module, $refType, $refValue, $tmpDir, $finalDir);
+
+            MarkerFile::write($finalDir, [
+                'module_name' => $name,
+                'source_type' => $target->getSourceType(),
+                'source_url' => $module->getSourceUrl(),
+                'source_target' => $target->getName(),
+                'ref_type' => $refType,
+                'ref_value' => $refValue,
+                'downloaded_at' => date('c'),
+            ]);
+        } catch (DownloaderException $e) {
+            $this->recordFailure($target, $module, $e->getMessage());
+            throw $e;
+        } finally {
+            $this->removeTemp($tmpDir);
+        }
+
+        return $this->downloads->record([
+            'target_id' => $target->getId(),
+            'module_name' => $name,
+            'source_url' => $module->getSourceUrl(),
+            'ref_type' => $refType,
+            'ref_value' => $refValue,
+            'extraction_path' => $finalDir,
+            'status' => DownloadRecord::STATUS_DOWNLOADED,
+            'downloaded_at' => date('c'),
+            'last_error' => '',
+        ]);
+    }
+
+    /**
+     * Record a failed download attempt (called by the controller/action layer).
+     *
+     * @param SearchTarget $target
+     * @param ModuleInfo   $module
+     * @param string       $error
+     * @return DownloadRecord
+     */
+    public function recordFailure(SearchTarget $target, ModuleInfo $module, string $error): DownloadRecord
+    {
+        return $this->downloads->record([
+            'target_id' => $target->getId(),
+            'module_name' => $module->getName(),
+            'source_url' => $module->getSourceUrl(),
+            'ref_type' => $module->getRefType(),
+            'ref_value' => $module->getRefValue(),
+            'extraction_path' => '',
+            'status' => DownloadRecord::STATUS_FAILED,
+            'downloaded_at' => date('c'),
+            'last_error' => function_exists('mb_substr') ? mb_substr($error, 0, 500) : substr($error, 0, 500),
+        ]);
+    }
+
+    /**
+     * Resolve the transport and fill $finalDir with the module contents.
+     *
+     * @param SearchTarget $target
+     * @param ModuleInfo   $module
+     * @param string       $refType
+     * @param string       $refValue
+     * @param string       $tmpDir
+     * @param string       $finalDir
+     * @return void
+     */
+    private function extractInto(
+        SearchTarget $target,
+        ModuleInfo $module,
+        string $refType,
+        string $refValue,
+        string $tmpDir,
+        string $finalDir
+    ): void {
+        $source = $this->sources->create($target);
+        $zipUrl = $source->downloadUrl($module->getName(), $refType, $refValue);
+
+        if ($zipUrl !== '') {
+            $this->extractZip($zipUrl, $module->getName(), $tmpDir, $finalDir);
+
+            return;
+        }
+
+        $repoUrl = $module->getSourceUrl();
+        if ($repoUrl === '') {
+            throw new DownloaderException(
+                'Module "' . $module->getName() . '" has neither a zip URL nor a git URL.'
+            );
+        }
+        Git::cloneRef($repoUrl, $refType, $refValue, $tmpDir . '/repo');
+        if (!is_dir($finalDir)) {
+            mkdir($finalDir, 0775, true);
+        }
+        $this->moveDirectoryContents($tmpDir . '/repo', $finalDir);
+    }
+
+    /**
+     * @param string $url
+     * @param string $moduleName
+     * @param string $tmpDir
+     * @param string $finalDir
+     * @return void
+     */
+    private function extractZip(string $url, string $moduleName, string $tmpDir, string $finalDir): void
+    {
+        $zipFile = $tmpDir . '/archive.zip';
+        $auth = $this->noAuthHeaders();
+        $this->httpClient->download($url, $zipFile, $auth);
+
+        $extract = $tmpDir . '/extract';
+        if (!is_dir($extract)) {
+            mkdir($extract, 0775, true);
+        }
+        $zip = new \ZipArchive();
+        $open = $zip->open($zipFile);
+        if ($open !== true) {
+            throw new DownloaderException('Failed to open downloaded archive for ' . $moduleName . '.');
+        }
+        $zip->extractTo($extract);
+        $zip->close();
+
+        if (!is_dir($finalDir)) {
+            mkdir($finalDir, 0775, true);
+        }
+        $this->stageExtracted($extract, $finalDir);
+    }
+
+    /**
+     * Move a GitHub-style `{repo}-{branch}` wrapper dir, or bare files, into finalDir.
+     *
+     * @param string $extractDir
+     * @param string $finalDir
+     * @return void
+     */
+    private function stageExtracted(string $extractDir, string $finalDir): void
+    {
+        $entries = $this->topLevelEntries($extractDir);
+        if (count($entries) === 1 && is_dir($extractDir . '/' . $entries[0])) {
+            $this->moveDirectoryContents($extractDir . '/' . $entries[0], $finalDir);
+
+            return;
+        }
+        $this->moveDirectoryContents($extractDir, $finalDir);
+    }
+
+    /**
+     * @param string $dir
+     * @return array<int, string> non-dot names
+     */
+    private function topLevelEntries(string $dir): array
+    {
+        $entries = scandir($dir);
+        if ($entries === false) {
+            return [];
+        }
+        $names = [];
+        foreach ($entries as $entry) {
+            if ($entry !== '.' && $entry !== '..') {
+                $names[] = $entry;
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * Move every entry of $src into $dst (mkdir first).
+     *
+     * @param string $src
+     * @param string $dst
+     * @return void
+     */
+    private function moveDirectoryContents(string $src, string $dst): void
+    {
+        if (!is_dir($dst)) {
+            mkdir($dst, 0775, true);
+        }
+        foreach ($this->topLevelEntries($src) as $entry) {
+            $from = $src . '/' . $entry;
+            $to = $dst . '/' . $entry;
+            if (!@rename($from, $to)) {
+                $this->copyRecursive($from, $to);
+                $this->removeRecursive($from);
+            }
+        }
+    }
+
+    /**
+     * @param string $src
+     * @param string $dst
+     * @return void
+     */
+    private function copyRecursive(string $src, string $dst): void
+    {
+        if (is_dir($src)) {
+            if (!is_dir($dst)) {
+                mkdir($dst, 0775, true);
+            }
+            foreach ($this->topLevelEntries($src) as $entry) {
+                $this->copyRecursive($src . '/' . $entry, $dst . '/' . $entry);
+            }
+
+            return;
+        }
+        copy($src, $dst);
+    }
+
+    /**
+     * @param string $dir
+     * @return void
+     */
+    private function removeRecursive(string $dir): void
+    {
+        if (!is_dir($dir)) {
+            @unlink($dir);
+
+            return;
+        }
+        foreach ($this->topLevelEntries($dir) as $entry) {
+            $this->removeRecursive($dir . '/' . $entry);
+        }
+        @rmdir($dir);
+    }
+
+    /**
+     * @return string Unique temp directory
+     */
+    private function makeTempDir(): string
+    {
+        $dir = rtrim(sys_get_temp_dir(), '/') . '/ksf_dl_' . bin2hex(random_bytes(6));
+        if (!mkdir($dir, 0775, true)) {
+            throw new DownloaderException('Cannot create temp directory ' . $dir . '.');
+        }
+
+        return $dir;
+    }
+
+    /**
+     * @param string $dir
+     * @return void
+     */
+    private function removeTemp(string $dir): void
+    {
+        if (is_dir($dir)) {
+            $this->removeRecursive($dir);
+        }
+    }
+
+    /**
+     * Zip downloads via codeload need no auth; auth headers would leak the token.
+     *
+     * @return array<int, string>
+     */
+    private function noAuthHeaders(): array
+    {
+        return [];
+    }
+}

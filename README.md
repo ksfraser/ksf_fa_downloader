@@ -1,92 +1,130 @@
 # ksf_fa_downloader - FA Module Downloader
 
-Download ksf_FA_* modules from GitHub/Packagist into your FrontAccounting modules directory.
+Discover, search, and download FrontAccounting modules from user-configured
+sources into your FA `modules/` directory — with ref pinning, download
+history, and upgrade checking.
 
 ## Overview
 
-This module provides a UI in FrontAccounting that lists all available `ksf_FA_*` modules and allows downloading them to the FA modules directory. **It does NOT install modules** - after downloading, use FA's native **Setup > Module Administration** to activate them.
+`ksf_fa_downloader` lets an FA administrator configure **search targets**
+(URL + pattern + auth), **search** them live, **download** modules as ZIP or
+git at a pinned branch/tag/commit, and **track** download/status history.
+It is **download-only by design** — after downloading, use FA's native
+**Setup > Module Administration** to install/activate a module.
 
 ## Features
 
-### Module Listing
-- Lists 25+ available ksf_FA_* modules
-- Shows description and installation status
-- Indicates which modules are already installed
+### Search Targets (v1.1)
+- CRUD configuration in `fa_download_targets` (unique `name`)
+- Four source types: `github_user`, `github_search`, `generic_listing`, `direct_repo`
+- Per-target authentication: `none`, `bearer`, or `basic`
+- Credentials masked in the UI; never logged; env-var override recommended
 
-### Download Sources
-- **GitHub** (default): Downloads from `github.com/ksfraser/`
-- **Packagist**: Can install via `composer require ksfraser/ksf_fa_*`
+### Search
+- Live search against enabled targets via a front controller (`?view=search`)
+- Results normalized: name, description, source URL, ref, installed status
+- Rate-limit / per-target error surfacing without crashing the page
 
-### Available Modules
+### Download
+- ZIP archive from GitHub (default) or **git** transport for other hosts
+- Ref pinning: branch, tag, or commit
+- Path-safe sanitization (`[A-Za-z0-9_\-]+`), single extraction directory
+- Overwrite protection; explicit update path
+- Per-module `.ksf_fa_downloader.json` marker (ref travels with the directory)
 
-| Module | Description |
-|--------|-------------|
-| ksf_FA_Assets | Equipment assets with depreciation |
-| ksf_FA_Subscriptions | On-demand recurring billing |
-| ksf_FA_Service | Field service and work orders |
-| ksf_FA_KnowledgeBase | FAQ and knowledge base |
-| ksf_FA_Fleet | Vehicle fleet with inspections |
-| ksf_FA_TravelExpense | Travel and expense management |
-| ksf_FA_HRM | Human resources management |
-| ksf_FA_ProjectManagement | Project management |
-| ksf_FA_Timesheets | Time tracking |
-| ksf_FA_Leave | Leave management |
-| + 15 more modules |
+### History & Status
+- `fa_downloads` append-only history (newest first) with status/error
+- Known Modules = modules-dir scan ∪ history (marker-backed ref fallback)
+
+### Upgrade Checks
+- History page "Check for Upgrades" button
+- Cron CLI: `php modules/ksf_fa_downloader/bin/check-upgrades.php`
+- Cross-module FA hook: `upgrade_module` → `UpgradeCheckService::checkAll()`
+- Per-module state: `ok` | upgrade available | `not_checkable` |
+  `installed_ref_unknown` | `error`
+
+## Security
+
+| Area | Mechanism |
+|------|-----------|
+| Page access | `$page_security = 'SA_OPEN'` + `add_access_extensions()` |
+| Capabilities | `SS_FA_DOWNLOADER = 155 << 8`; `FA_DL_MANAGE` / `FA_DL_DOWNLOAD` / `FA_DL_VIEW` |
+| Credentials | masked in forms, resolved via env at request time, never logged |
+| Paths | module names sanitized; extraction confined under `modules/` |
 
 ## Installation
 
-### Option 1: Manual Install
+### Manual install
 1. Copy `ksf_fa_downloader` to your FA `modules/` directory
-2. Go to **Setup > Module Administration**
-3. Click **Install** next to `ksf_fa_downloader`
-4. Access: **Setup > Download FA Modules**
+2. Go to **Setup > Module Administration** and **Install**
+3. Access: **Setup > FA Module Downloader** (Targets / Search / Status)
+4. Configure at least one search target, then search and download modules
 
-### Option 2: Via Composer (if using ksf_Infrastructure)
+### Via Composer (if using ksf_Infrastructure)
 ```bash
-composer require ksfraser/ksf_fa_downloader --dev
+composer require ksfraser/ksf_fa_downloader
 ```
 
 ## Usage
 
-1. Navigate to **Setup > Download FA Modules**
-2. Review the list of available modules
-3. Click **Download** next to any module you want
-4. After download completes, go to **Setup > Module Administration**
-5. Find the module and click **Install** to activate it
+1. **Search Targets** — add a target (e.g. `github_user`, base_url
+   `https://api.github.com/users/ksfraser`, pattern `ksf_FA_*`)
+2. **Search** — run a search, confirm the results and installed status
+3. **Download** — click Download; module lands in `modules/<name>/` with a
+   marker file, and a history row is recorded
+4. **Status** — review Known Modules + Recent Downloads; run upgrade checks
+5. **Install** — activate via **Setup > Module Administration** (FA core)
 
 ## Requirements
 
-- FrontAccounting 2.4+
-- PHP 7.4+ with curl extension
-- GitHub token (optional, for higher rate limits)
-
-## Module Coupling
-
-All ksf_FA_* modules are **loosely coupled**:
-- Modules work standalone
-- Optional integrations (e.g., TravelExpense → Projects) work when both installed
-- No module is required by another (except this downloader helps get them all)
+- FrontAccounting 2.4+ (runtime PHP 7.3+ floor; FA ships 7.4)
+- PHP ext-curl, ext-zip; optional ext-mysqli (cron CLI) and `git` binary
+- Optional: `GITHUB_TOKEN` env var (per-target `<TARGET_NAME>_TOKEN` also supported)
+- Tests: PHPUnit ^10 + `ksfraser/famock` (dev)
 
 ## File Structure
 
 ```
 ksf_fa_downloader/
-├── hooks.php              # FA lifecycle hooks
+├── hooks.php                        # FA hook class (install_options/access/activate/upgrade_module)
 ├── pages/
-│   └── download.php      # UI for downloading modules
-├── includes/
-│   ├── ksf_fa_downloader.php  # Module class
-│   └── downloader.inc        # Download functions
-├── sql/                   # (optional, not needed)
-└── tests/
-    ├── bootstrap.php
-    └── Unit/
-        └── DownloaderTest.php
+│   └── controller.php               # Front controller (?view=targets|search|history)
+├── bin/
+│   └── check-upgrades.php           # Cron/CLI upgrade check (mysqli adapter)
+├── src/Ksfraser/FADownloader/
+│   ├── Bootstrap.php                # Composition root (lazy singletons)
+│   ├── Contract/                    # DbAdapter, HttpClient, Source, AuthStrategy
+│   ├── Db/                          # FaDbAdapter (native db_*), ArrayDbAdapter (tests), CliMysqliDbAdapter
+│   ├── Model/                       # SearchTarget, DownloadRecord, ModuleInfo
+│   ├── Repository/                  # TargetRepository, DownloadRepository
+│   ├── Auth/                        # NoneAuth, BearerAuth, BasicAuth, AuthFactory
+│   ├── Http/                        # CurlHttpClient
+│   ├── Source/                      # GitHub/Search/GenericListing/DirectRepo + SourceFactory
+│   ├── Service/                     # ModuleScanner, ModuleDownloader, StatusService, UpgradeCheckService
+│   ├── UI/                          # Form, SimpleTable, MasterTable, Messages + 3 views
+│   └── Util/                        # ModuleName, Refs, Git, MarkerFile
+├── sql/
+│   ├── 01_fa_download_targets.sql   # Target configuration (0_ prefix)
+│   └── 02_fa_downloads.sql          # Download history/status (0_ prefix)
+├── tests/
+│   ├── bootstrap.php
+│   └── Unit/                        # Repository/Service/UI/Bootstrap suites + Support doubles
+├── ProjectDcs/                      # BRS, FRS, RTM, Test Plan, UAT Plan, Use Case, Architecture
+└── composer.json                    # PSR-4 Ksfraser\FADownloader\ -> src/...
 ```
+
+## Testing
+
+```bash
+composer install
+vendor/bin/phpunit --no-coverage
+```
+
+Green baseline: **32 tests / 89 assertions** (PHPUnit 10.x).
 
 ## Notes
 
-- Uses GitHub token `GITHUB_TOKEN` env var if set (for higher API rate limits)
-- Modules are downloaded as ZIP from GitHub and extracted to `modules/`
-- After downloading, modules appear in FA's native module installer
-- This follows the same pattern as FA's built-in module installer
+- SQL uses hardcoded `0_` prefix (FA `db_import` does not resolve `@TB_PREF@`);
+  PHP resolves `TB_PREF` at runtime
+- Zip downloads (codeload) carry no auth headers
+- Downloaded modules appear in FA's native module installer
