@@ -63,6 +63,18 @@ class TargetsView
     }
 
     /**
+     * Re-query the target table so row actions (delete) are reflected in the
+     * next render.
+     *
+     * @return void
+     */
+    public function refresh(): void
+    {
+        $this->editing = null;
+        $this->table = $this->buildTable();
+    }
+
+    /**
      * Interpret a POSTed edit_<id>/delete_<id> row action.
      *
      * @param array<string, mixed> $post

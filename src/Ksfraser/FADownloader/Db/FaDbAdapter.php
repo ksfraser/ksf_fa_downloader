@@ -31,7 +31,15 @@ class FaDbAdapter implements DbAdapterInterface
             throw $this->notInFa();
         }
 
-        return db_escape($value);
+        $quoted = db_escape($value);
+        // FA's db_escape() returns a quoted SQL literal ('..'); the
+        // repository layer adds quotes again, so unwrap FA's here to keep
+        // the adapter contract (escape returns a bare, escaped value).
+        if (strlen($quoted) >= 2 && $quoted[0] === "'" && substr($quoted, -1) === "'") {
+            return substr($quoted, 1, -1);
+        }
+
+        return $quoted;
     }
 
     /**

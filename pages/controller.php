@@ -48,6 +48,9 @@ if (is_file($vendorAutoload)) {
 $page_security = 'SA_OPEN';
 $path_to_root = dirname(__DIR__, 3);
 include_once($path_to_root . "/includes/session.inc");
+// UI helpers (hidden/end_form/etc.) are not part of session.inc; FA pages
+// include ui.inc explicitly after the session.
+include_once($path_to_root . "/includes/ui.inc");
 
 // Makes user_check_access() aware of extension security areas (FA_DL_*).
 add_access_extensions();
@@ -103,6 +106,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     try {
                         $boot->targets()->delete((int) $rowAction['id']);
+                        $targetsView->refresh();
                         Messages::notify(_('Download target deleted.'));
                     } catch (DownloaderException $e) {
                         Messages::error($e->getMessage());
