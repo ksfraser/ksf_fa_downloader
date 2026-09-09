@@ -31,6 +31,9 @@ It is **download-only by design** — after downloading, use FA's native
 - Path-safe sanitization (`[A-Za-z0-9_\-]+`), single extraction directory
 - Overwrite protection; explicit update path
 - Per-module `.ksf_fa_downloader.json` marker (ref travels with the directory)
+- Downloads are **snapshots by default** (zip archive, shallow clone, or
+  shallow commit fetch — no `.git` history); the **full git history is
+  opt-in** via a "Download full git history (development only)" checkbox
 
 ### History & Status
 - `fa_downloads` append-only history (newest first) with status/error
@@ -70,8 +73,9 @@ composer require ksfraser/ksf_fa_downloader
 1. **Search Targets** — add a target (e.g. `github_user`, base_url
    `https://api.github.com/users/ksfraser`, pattern `ksf_FA_*`)
 2. **Search** — run a search, confirm the results and installed status
-3. **Download** — click Download; module lands in `modules/<name>/` with a
-   marker file, and a history row is recorded
+3. **Download** — click Download (optionally tick "full git history" only when
+   a development checkout needs the history); module lands in `modules/<name>/`
+   with a marker file, and a history row is recorded
 4. **Status** — review Known Modules + Recent Downloads; run upgrade checks
 5. **Install** — activate via **Setup > Module Administration** (FA core)
 

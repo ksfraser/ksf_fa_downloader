@@ -115,6 +115,9 @@ final class ViewRenderTest extends TestCase
     {
         $view = new SearchView($this->targets(), $this->scanner());
         $view->setTargetId(1);
+        $view->setResults([
+            new ModuleInfo('ksf_FA_Alpha', 'Alpha modules', 'github_user', 'https://github.com/ksfraser/ksf_FA_Alpha'),
+        ]);
 
         $html = $this->capture(function () use ($view) {
             $view->render();
@@ -122,6 +125,15 @@ final class ViewRenderTest extends TestCase
 
         $this->assertStringContainsString('Search and Download Modules', $html);
         $this->assertStringContainsString('ksf_github', $html);
+        $this->assertStringContainsString('full_history', $html);
+    }
+
+    public function testSearchViewPostedFullHistory(): void
+    {
+        $view = new SearchView($this->targets(), $this->scanner());
+
+        $this->assertTrue($view->postedFullHistory(['download_ksf_FA_Alpha' => 'download', 'full_history' => '1']));
+        $this->assertFalse($view->postedFullHistory(['download_ksf_FA_Alpha' => 'download']));
     }
 
     public function testSearchViewPostedDownload(): void

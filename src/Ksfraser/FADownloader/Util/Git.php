@@ -65,15 +65,21 @@ final class Git
     /**
      * Clone the given ref (or commit) of a repo into $dest.
      *
+     * The default is a snapshot — shallow clone or shallow commit fetch — so a
+     * bare module directory landing in prod/acpt never drags the full .git
+     * history along. Pass $fullHistory only when the caller explicitly opted
+     * into a full history (development-only) checkout.
+     *
      * @param string $repoUrl
      * @param string $refType  branch|tag|commit
      * @param string $refValue
      * @param string $dest     Destination directory (must not exist yet)
+     * @param bool   $fullHistory Opt into the full git history (devel only)
      * @return void
      *
      * @throws DownloaderException When git is unavailable or the clone fails.
      */
-    public static function cloneRef(string $repoUrl, string $refType, string $refValue, string $dest): void
+    public static function cloneRef(string $repoUrl, string $refType, string $refValue, string $dest, bool $fullHistory = false): void
     {
         if (!self::available()) {
             throw new DownloaderException(
@@ -81,14 +87,15 @@ final class Git
             );
         }
         if (Refs::isCommitSha($refValue)) {
-            self::cloneCommit($repoUrl, $refValue, $dest);
+            self::cloneCommit($repoUrl, $refValue, $dest, $fullHistory);
 
             return;
         }
         $code = self::run(
-            'git clone --depth 1 '
-            . ($refValue !== '' ? '--branch ' . escapeshellarg($refValue) . ' ' : '')
-            . escapeshellarg($repoUrl) . ' ' . escapeshellarg($dest),
+            'git clone'
+            . ($fullHistory ? '' : ' --depth 1')
+            . ($refValue !== '' ? ' --branch ' . escapeshellarg($refValue) : '')
+            . ' ' . escapeshellarg($repoUrl) . ' ' . escapeshellarg($dest),
             $output
         );
         if ($code !== 0 || !is_dir($dest . '/.git')) {
@@ -102,9 +109,28 @@ final class Git
      * @param string $repoUrl
      * @param string $sha
      * @param string $dest
+     * @param bool   $fullHistory
      * @return void
      */
-    private static function cloneCommit(string $repoUrl, string $sha, string $dest): void
+    private static function cloneCommit(string $repoUrl, string $sha, string $dest, bool $fullHistory): void
+    {
+        if ($fullHistory) {
+            self::cloneFullThenCheckout($repoUrl, $sha, $dest);
+
+            return;
+        }
+        self::shallowFetchCommit($repoUrl, $sha, $dest);
+    }
+
+    /**
+     * Full clone + checkout of a pinned commit (opt-in development path).
+     *
+     * @param string $repoUrl
+     * @param string $sha
+     * @param string $dest
+     * @return void
+     */
+    private static function cloneFullThenCheckout(string $repoUrl, string $sha, string $dest): void
     {
         $code = self::run(
             'git clone ' . escapeshellarg($repoUrl) . ' ' . escapeshellarg($dest),
@@ -122,6 +148,58 @@ final class Git
         if ($code !== 0) {
             throw new DownloaderException(
                 'git checkout ' . $sha . ' failed in ' . $dest . ': ' . implode("\n", (array) $output)
+            );
+        }
+    }
+
+    /**
+     * Shallow fetch of a single commit — the pinned tree, no history.
+     *
+     * Requires `git fetch --depth 1 origin <sha>` on the server (GitHub allows
+     * arbitrary-SHA fetches). Never falls back to a full clone here: pulling
+     * the entire history into a non-devel install is a deliberate, opt-in
+     * decision made by the caller.
+     *
+     * @param string $repoUrl
+     * @param string $sha
+     * @param string $dest
+     * @return void
+     */
+    private static function shallowFetchCommit(string $repoUrl, string $sha, string $dest): void
+    {
+        $code = self::run('git init ' . escapeshellarg($dest), $output);
+        if ($code !== 0) {
+            throw new DownloaderException(
+                'git init failed for ' . $repoUrl . ': ' . implode("\n", (array) $output)
+            );
+        }
+        $code = self::run(
+            'git -C ' . escapeshellarg($dest) . ' remote add origin ' . escapeshellarg($repoUrl),
+            $output
+        );
+        if ($code !== 0) {
+            throw new DownloaderException(
+                'git remote add origin failed for ' . $repoUrl . ': ' . implode("\n", (array) $output)
+            );
+        }
+        $code = self::run(
+            'git -C ' . escapeshellarg($dest) . ' fetch --depth 1 origin ' . escapeshellarg($sha),
+            $output
+        );
+        if ($code !== 0) {
+            throw new DownloaderException(
+                'Shallow fetch of commit ' . $sha . ' failed in ' . $dest . ' for '
+                . $repoUrl . ' (server may not allow exporting an arbitrary SHA): '
+                . implode("\n", (array) $output)
+            );
+        }
+        $code = self::run(
+            'git -C ' . escapeshellarg($dest) . ' checkout FETCH_HEAD',
+            $output
+        );
+        if ($code !== 0) {
+            throw new DownloaderException(
+                'git checkout FETCH_HEAD failed in ' . $dest . ': ' . implode("\n", (array) $output)
             );
         }
     }

@@ -182,8 +182,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($target === null) {
                     Messages::error(_('The download target is missing or disabled.'));
                 } else {
+                    $fullHistory = $searchView->postedFullHistory($_POST);
                     try {
-                        $boot->downloader()->download($target, $downloadModule);
+                        $boot->downloader()->download($target, $downloadModule, '', '', $fullHistory);
                         Messages::notify(sprintf(_('Module "%s" downloaded.'), $downloadModule->getName()));
                     } catch (DownloaderException $e) {
                         Messages::error($e->getMessage());

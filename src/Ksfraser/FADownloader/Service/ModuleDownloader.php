@@ -4,7 +4,9 @@
  *
  * Pipeline (FR-DL-001..003, FR-REF-001):
  *   1. validate module name + requested ref,
- *   2. pick transport — zip archive URL when available, else `git clone`,
+ *   2. pick transport — zip archive snapshot when available, else shallow
+ *      `git clone` / commit fetch. Never downloads the full history unless
+ *      the caller explicitly opts in (development-only checkout),
  *   3. extract to a temp dir, strip the wrapper directory (GitHub `{repo}-{branch}`),
  *   4. move contents into <modules_dir>/<module_name>,
  *   5. write the `.ksf_fa_downloader.json` provenance marker,
@@ -74,6 +76,7 @@ class ModuleDownloader
      * @param ModuleInfo   $module
      * @param string       $refType  Override ref type ('', default from module)
      * @param string       $refValue Override ref value
+     * @param bool         $fullHistory Opt into the full git history (devel only)
      * @return DownloadRecord
      *
      * @throws DownloaderException On any download/extraction failure.
@@ -82,7 +85,8 @@ class ModuleDownloader
         SearchTarget $target,
         ModuleInfo $module,
         string $refType = '',
-        string $refValue = ''
+        string $refValue = '',
+        bool $fullHistory = false
     ): DownloadRecord {
         $name = ModuleName::sanitize($module->getName());
 
@@ -104,7 +108,7 @@ class ModuleDownloader
         $error = '';
 
         try {
-            $this->extractInto($target, $module, $refType, $refValue, $tmpDir, $finalDir);
+            $this->extractInto($target, $module, $refType, $refValue, $tmpDir, $finalDir, $fullHistory);
 
             MarkerFile::write($finalDir, [
                 'module_name' => $name,
@@ -113,6 +117,7 @@ class ModuleDownloader
                 'source_target' => $target->getName(),
                 'ref_type' => $refType,
                 'ref_value' => $refValue,
+                'full_history' => $fullHistory,
                 'downloaded_at' => date('c'),
             ]);
         } catch (DownloaderException $e) {
@@ -161,12 +166,16 @@ class ModuleDownloader
     /**
      * Resolve the transport and fill $finalDir with the module contents.
      *
+     * Full-history downloads intentionally skip the zip snapshot transport
+     * and always go through git so the complete .git history is preserved.
+     *
      * @param SearchTarget $target
      * @param ModuleInfo   $module
      * @param string       $refType
      * @param string       $refValue
      * @param string       $tmpDir
      * @param string       $finalDir
+     * @param bool         $fullHistory
      * @return void
      */
     private function extractInto(
@@ -175,8 +184,14 @@ class ModuleDownloader
         string $refType,
         string $refValue,
         string $tmpDir,
-        string $finalDir
+        string $finalDir,
+        bool $fullHistory
     ): void {
+        if ($fullHistory) {
+            $this->cloneInto($module, $refType, $refValue, $tmpDir, $finalDir, true);
+
+            return;
+        }
         $source = $this->sources->create($target);
         $zipUrl = $source->downloadUrl($module->getName(), $refType, $refValue);
 
@@ -186,13 +201,35 @@ class ModuleDownloader
             return;
         }
 
+        $this->cloneInto($module, $refType, $refValue, $tmpDir, $finalDir, false);
+    }
+
+    /**
+     * git-clone transport, shallow by default (no history) or full when opted in.
+     *
+     * @param ModuleInfo $module
+     * @param string     $refType
+     * @param string     $refValue
+     * @param string     $tmpDir
+     * @param string     $finalDir
+     * @param bool       $fullHistory
+     * @return void
+     */
+    private function cloneInto(
+        ModuleInfo $module,
+        string $refType,
+        string $refValue,
+        string $tmpDir,
+        string $finalDir,
+        bool $fullHistory
+    ): void {
         $repoUrl = $module->getSourceUrl();
         if ($repoUrl === '') {
             throw new DownloaderException(
                 'Module "' . $module->getName() . '" has neither a zip URL nor a git URL.'
             );
         }
-        Git::cloneRef($repoUrl, $refType, $refValue, $tmpDir . '/repo');
+        Git::cloneRef($repoUrl, $refType, $refValue, $tmpDir . '/repo', $fullHistory);
         if (!is_dir($finalDir)) {
             mkdir($finalDir, 0775, true);
         }

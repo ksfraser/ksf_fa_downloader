@@ -125,6 +125,17 @@ class SearchView
     }
 
     /**
+     * Whether the download form requested the full git history (devel only).
+     *
+     * @param array<string, mixed> $post
+     * @return bool
+     */
+    public function postedFullHistory(array $post): bool
+    {
+        return isset($post['full_history']);
+    }
+
+    /**
      * @return void
      */
     public function render(): void
@@ -193,6 +204,7 @@ class SearchView
         Form::hidden('view', 'search');
         Form::hidden('target_id', (string) $this->targetId);
         Form::hidden('pattern', $this->pattern);
+        Form::checkRow(_('Download full git history (development only)'), 'full_history', false);
         SimpleTable::render(
             [
                 ['key' => 'name', 'label' => _('Module')],
