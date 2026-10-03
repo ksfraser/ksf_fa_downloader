@@ -100,6 +100,21 @@ final class ViewRenderTest extends TestCase
         $this->assertStringContainsString('ksf_github', $html);
     }
 
+    public function testTargetsViewRendersAfterEditRoundTrip(): void
+    {
+        $view = new TargetsView($this->targets());
+        $view->setEditing($this->targets()->findById(1));
+        $view->setEditing(null);
+
+        $html = $this->capture(function () use ($view) {
+            $view->render();
+        });
+
+        // Rows must stay arrays through the edit/save round trip so the
+        // FA MasterSummaryTable renderer can index them.
+        $this->assertStringContainsString('ksf_github', $html);
+    }
+
     public function testTargetsViewPostedAction(): void
     {
         $view = new TargetsView($this->targets());

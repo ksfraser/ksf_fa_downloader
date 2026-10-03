@@ -36,6 +36,8 @@ class AuthFactory
                 return new BearerAuth($token);
             case 'basic':
                 return new BasicAuth($target->getAuthValue(), $token);
+            case 'gitlab_token':
+                return new GitLabAuth($token);
         }
 
         throw new DownloaderException(

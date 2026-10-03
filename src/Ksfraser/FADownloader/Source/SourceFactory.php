@@ -58,6 +58,8 @@ class SourceFactory
                 return new GenericListingSource($target, $this->httpClient, $auth);
             case 'direct_repo':
                 return new DirectRepoSource($target, $this->httpClient, $auth);
+            case 'zip_dir':
+                return new ZipDirSource($target, $this->httpClient, $auth);
         }
 
         throw new DownloaderException(

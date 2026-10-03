@@ -57,9 +57,9 @@ class TargetsView
     public function setEditing(?SearchTarget $target): void
     {
         $this->editing = $target;
-        $table = $this->buildTable();
-        $table->setRows($this->targets->findAll());
-        $this->table = $table;
+        // buildTable() re-queries and maps rows to arrays; raw SearchTarget
+        // objects break the FA MasterSummaryTable row indexing.
+        $this->table = $this->buildTable();
     }
 
     /**

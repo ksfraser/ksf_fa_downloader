@@ -16,8 +16,10 @@ It is **download-only by design** — after downloading, use FA's native
 
 ### Search Targets (v1.1)
 - CRUD configuration in `fa_download_targets` (unique `name`)
-- Four source types: `github_user`, `github_search`, `generic_listing`, `direct_repo`
-- Per-target authentication: `none`, `bearer`, or `basic`
+- Five source types: `github_user`, `github_search`, `generic_listing`, `direct_repo`, `zip_dir`
+- `direct_repo` works with GitHub **and GitLab** (public projects; self-hosted detected via the v4 project API)
+- `zip_dir`: any web server directory serving `<module>.zip` files; the target's search pattern lists exact module names
+- Per-target authentication: `none`, `bearer`, `basic`, or `gitlab_token`
 - Credentials masked in the UI; never logged; env-var override recommended
 
 ### Search
@@ -26,7 +28,7 @@ It is **download-only by design** — after downloading, use FA's native
 - Rate-limit / per-target error surfacing without crashing the page
 
 ### Download
-- ZIP archive from GitHub (default) or **git** transport for other hosts
+- ZIP archive from GitHub codeload / GitLab `/-/archive` endpoints (default) or **git** transport for other hosts
 - Ref pinning: branch, tag, or commit
 - Path-safe sanitization (`[A-Za-z0-9_\-]+`), single extraction directory
 - Overwrite protection; explicit update path

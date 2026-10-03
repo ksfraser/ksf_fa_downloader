@@ -20,8 +20,8 @@ namespace Ksfraser\FADownloader\Model;
 
 class SearchTarget
 {
-    const SOURCE_TYPES = ['github_user', 'github_search', 'generic_listing', 'direct_repo'];
-    const AUTH_TYPES = ['none', 'bearer', 'basic'];
+    const SOURCE_TYPES = ['github_user', 'github_search', 'generic_listing', 'direct_repo', 'zip_dir'];
+    const AUTH_TYPES = ['none', 'bearer', 'basic', 'gitlab_token'];
 
     /** @var int */
     private $id;
