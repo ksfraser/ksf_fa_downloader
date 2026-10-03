@@ -49,6 +49,15 @@ class GitHubUserSource implements SourceInterface
     }
 
     /**
+     * GitHub caps repo listings at 100 items per page; users with many repos
+     * have their modules on later pages, so follow the pages until one is
+     * partial. Bounded so a misbehaving API cannot loop forever.
+     *
+     * @var int
+     */
+    const MAX_PAGES = 25;
+
+    /**
      * {@inheritdoc}
      */
     public function search(): array
@@ -59,19 +68,25 @@ class GitHubUserSource implements SourceInterface
                 . '" needs a base_url like https://api.github.com/users/<owner>.'
             );
         }
-        $data = $this->apiGet('/users/' . $this->owner . '/repos?per_page=100&type=public');
 
         $modules = [];
-        foreach ($data as $repo) {
-            if (!is_array($repo)) {
-                continue;
+        $page = 1;
+        do {
+            $data = $this->apiGet(
+                '/users/' . $this->owner . '/repos?per_page=100&type=public&page=' . $page
+            );
+            foreach ($data as $repo) {
+                if (!is_array($repo)) {
+                    continue;
+                }
+                $name = (string) ($repo['name'] ?? '');
+                if (!$this->matchesPattern($name)) {
+                    continue;
+                }
+                $modules[] = $this->repoModuleInfo($repo);
             }
-            $name = (string) ($repo['name'] ?? '');
-            if (!$this->matchesPattern($name)) {
-                continue;
-            }
-            $modules[] = $this->repoModuleInfo($repo);
-        }
+            $page++;
+        } while (count($data) === 100 && $page <= self::MAX_PAGES);
 
         return $modules;
     }

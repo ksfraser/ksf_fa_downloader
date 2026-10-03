@@ -189,6 +189,7 @@ class UpgradeCheckService
             'source_type' => $latest !== null ? $latest['source_type'] : '',
             'upgrade_available' => $upgradeAvailable,
             'state' => $state,
+            'last_error' => (string) ($status['last_error'] ?? ''),
         ];
     }
 }

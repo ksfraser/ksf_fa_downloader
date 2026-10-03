@@ -135,7 +135,7 @@ class ModuleDownloader
             'ref_value' => $refValue,
             'extraction_path' => $finalDir,
             'status' => DownloadRecord::STATUS_DOWNLOADED,
-            'downloaded_at' => date('c'),
+            'downloaded_at' => date('Y-m-d H:i:s'),
             'last_error' => '',
         ]);
     }
@@ -158,7 +158,7 @@ class ModuleDownloader
             'ref_value' => $module->getRefValue(),
             'extraction_path' => '',
             'status' => DownloadRecord::STATUS_FAILED,
-            'downloaded_at' => date('c'),
+            'downloaded_at' => date('Y-m-d H:i:s'),
             'last_error' => function_exists('mb_substr') ? mb_substr($error, 0, 500) : substr($error, 0, 500),
         ]);
     }

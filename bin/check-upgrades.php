@@ -84,7 +84,9 @@ foreach ($boot->upgrades()->checkAll() as $result) {
         : '-';
     $note = '';
     if ((string) ($result['state'] ?? '') === 'error') {
-        $note = 'ERROR';
+        $note = 'ERROR' . ((string) ($result['last_error'] ?? '') !== ''
+            ? ' ' . (string) $result['last_error']
+            : '');
         $errored = true;
     } elseif ((string) ($result['state'] ?? '') === 'installed_ref_unknown') {
         $note = 'ref unknown';

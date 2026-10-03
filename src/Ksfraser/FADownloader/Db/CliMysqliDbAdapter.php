@@ -52,7 +52,9 @@ final class CliMysqliDbAdapter implements DbAdapterInterface
      */
     public function escape(string $value): string
     {
-        return "'" . mysqli_real_escape_string($this->mysqli, $value) . "'";
+        // Contract: bare escaped value; the repository layer (SqlHelperTrait)
+        // adds the surrounding quotes itself.
+        return (string) mysqli_real_escape_string($this->mysqli, $value);
     }
 
     /**
