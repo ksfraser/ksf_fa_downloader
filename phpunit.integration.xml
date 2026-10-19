@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Integration suite: tests that need a LIVE MySQL/MariaDB.
+
+  Run with a disposable scratch database:
+    mysql -e "CREATE DATABASE fa_downloader_test"
+    FA_DL_TEST_DB_HOST=127.0.0.1 FA_DL_TEST_DB_PORT=3306 \
+    FA_DL_TEST_DB_USER=root FA_DL_TEST_DB_PASS= \
+    FA_DL_TEST_DB_NAME=fa_downloader_test \
+    vendor/bin/phpunit -c phpunit.integration.xml
+
+  Without those environment variables each test skips with an explicit
+  message naming the missing configuration - it never silently passes.
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         bootstrap="tests/bootstrap.php"
+         colors="true">
+    <testsuites>
+        <testsuite name="integration">
+            <directory>tests/Integration</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

@@ -114,7 +114,8 @@ ksf_fa_downloader/
 │   └── 02_fa_downloads.sql          # Download history/status (0_ prefix)
 ├── tests/
 │   ├── bootstrap.php
-│   └── Unit/                        # Repository/Service/UI/Bootstrap suites + Support doubles
+│   ├── Unit/                        # Repository/Service/UI/Bootstrap suites + Support doubles
+│   └── Integration/                 # Live-mysqli contract suite (needs a scratch DB)
 ├── ProjectDcs/                      # BRS, FRS, RTM, Test Plan, UAT Plan, Use Case, Architecture
 └── composer.json                    # PSR-4 Ksfraser\FADownloader\ -> src/...
 ```
@@ -126,7 +127,18 @@ composer install
 vendor/bin/phpunit --no-coverage
 ```
 
-Green baseline: **32 tests / 89 assertions** (PHPUnit 10.x).
+Green baseline: **52 tests / 140 assertions** (PHPUnit 10.x, unit suite).
+
+The live-mysqli adapter contract suite needs a disposable scratch database and
+runs separately, so a green unit run never hides it:
+
+```bash
+mysql -e "CREATE DATABASE fa_downloader_test"
+FA_DL_TEST_DB_HOST=127.0.0.1 FA_DL_TEST_DB_PORT=3306 \
+FA_DL_TEST_DB_USER=root FA_DL_TEST_DB_PASS= \
+FA_DL_TEST_DB_NAME=fa_downloader_test \
+vendor/bin/phpunit -c phpunit.integration.xml
+```
 
 ## Notes
 

@@ -8,21 +8,35 @@
  * errors on the cron path (bin/check-upgrades.php), which unit tests over
  * ArrayDbAdapter cannot catch.
  *
- * Requires a live MariaDB/MySQL; skipped unless FA_DL_TEST_DB_* is set:
- *   FA_DL_TEST_DB_HOST, FA_DL_TEST_DB_PORT (default 3306), FA_DL_TEST_DB_USER,
- *   FA_DL_TEST_DB_PASS, FA_DL_TEST_DB_NAME (scratch database).
+ * Requires a live MariaDB/MySQL. This test is NOT part of the default suite:
+ * it lives in the dedicated integration suite (phpunit.integration.xml) so a
+ * green unit run never hides a test that needs a real server.
  *
- * @package Ksfraser\FADownloader\Tests\Unit
+ * Create a scratch database and run it with:
+ *   mysql -e "CREATE DATABASE fa_downloader_test"
+ *   FA_DL_TEST_DB_HOST=127.0.0.1 FA_DL_TEST_DB_PORT=3306 \
+ *   FA_DL_TEST_DB_USER=root FA_DL_TEST_DB_PASS= \
+ *   FA_DL_TEST_DB_NAME=fa_downloader_test \
+ *   vendor/bin/phpunit -c phpunit.integration.xml
+ *
+ * The scratch database must be disposable: the test creates and empties the
+ * `0_fa_downloads` table in it.
+ *
+ * @package Ksfraser\FADownloader\Tests\Integration
  */
 
 declare(strict_types=1);
 
-namespace Ksfraser\FADownloader\Tests\Unit;
+namespace Ksfraser\FADownloader\Tests\Integration;
 
 use Ksfraser\FADownloader\Db\CliMysqliDbAdapter;
 use Ksfraser\FADownloader\Repository\DownloadRepository;
 use PHPUnit\Framework\TestCase;
 
+/**
+ * @group integration
+ * @group requires-db
+ */
 final class CliMysqliDbAdapterTest extends TestCase
 {
     /** @var CliMysqliDbAdapter|null */
@@ -41,7 +55,9 @@ final class CliMysqliDbAdapterTest extends TestCase
 
         if ($host === '' || $user === '' || $this->dbName === '') {
             $this->markTestSkipped(
-                'CLI adapter integration test requires FA_DL_TEST_DB_HOST/USER/PASS/NAME.'
+                'Live mysqli adapter test needs FA_DL_TEST_DB_HOST, FA_DL_TEST_DB_USER, '
+                . 'FA_DL_TEST_DB_PASS and FA_DL_TEST_DB_NAME pointing at a disposable '
+                . 'scratch database. Run with: phpunit -c phpunit.integration.xml'
             );
         }
 

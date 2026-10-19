@@ -30,6 +30,10 @@
       "Ksfraser\\FADownloader\\Tests\\": "tests/"
     }
   },
+  "scripts": {
+    "test": "phpunit",
+    "test:integration": "phpunit -c phpunit.integration.xml"
+  },
   "config": {
     "platform": {
       "php": "7.3.21"
