@@ -8,7 +8,7 @@
 -- core's own namespace. FA 2.4.3 core uses no 0_fa_* name at all.
 -- ALTER TABLE ... RENAME TO is the form db_import() accepts; IF EXISTS makes
 -- the statement a no-op once the table has been migrated.
-ALTER TABLE IF EXISTS `0_ksf_downloader_targets` RENAME TO `0_ksf_downloader_targets`;
+ALTER TABLE IF EXISTS `0_fa_download_targets` RENAME TO `0_ksf_downloader_targets`;
 
 CREATE TABLE IF NOT EXISTS `0_ksf_downloader_targets` (
   `id` INT(11) NOT NULL AUTO_INCREMENT,
