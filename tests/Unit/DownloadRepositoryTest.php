@@ -22,7 +22,7 @@ final class DownloadRepositoryTest extends TestCase
     protected function setUp(): void
     {
         $this->db = new ArrayDbAdapter();
-        $this->db->setTable('0_fa_downloads', []);
+        $this->db->setTable('0_ksf_downloader_downloads', []);
     }
 
     private function repo(): DownloadRepository
@@ -67,7 +67,7 @@ final class DownloadRepositoryTest extends TestCase
 
         $this->assertSame(DownloadRecord::STATUS_FAILED, $record->getStatus());
         $this->assertSame('boom', $record->getLastError());
-        $stored = $this->db->table('0_fa_downloads')[0];
+        $stored = $this->db->table('0_ksf_downloader_downloads')[0];
         $this->assertSame('boom', $stored['last_error']);
     }
 
@@ -100,7 +100,7 @@ final class DownloadRepositoryTest extends TestCase
 
     public function testDistinctModuleNames(): void
     {
-        $this->db->setTable('0_fa_downloads', [
+        $this->db->setTable('0_ksf_downloader_downloads', [
             $this->data('ksf_FA_Alpha'),
             $this->data('ksf_FA_Beta'),
             $this->data('ksf_FA_Alpha'),

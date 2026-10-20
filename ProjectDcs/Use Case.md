@@ -55,7 +55,7 @@
 - Module installed and activated
 
 **Post-conditions:**
-- `fa_download_targets` reflects the change
+- `ksf_downloader_targets` reflects the change
 
 **Basic Flow (parameterized by action):**
 1. User opens Setup > FA Module Downloader > Search Targets
@@ -154,7 +154,7 @@
 **Post-conditions:**
 - `modules/<name>/` contains the module at the pinned ref
 - `.ksf_fa_downloader.json` marker written (module name + ref)
-- `fa_downloads` row inserted with `status = downloaded`
+- `ksf_downloader_downloads` row inserted with `status = downloaded`
 
 **Basic Flow:**
 1. User clicks Download on a search result row
@@ -165,7 +165,7 @@
      `git clone` the repo (optionally shallow) then `git checkout` the pinned ref
 4. System extracts into `modules/` under the sanitized name (single extraction path)
 5. System writes the marker file with `{module, ref_type, ref}` 
-6. System records `fa_downloads` row (target_id, module_name, source_url, ref_type, ref_value, extraction_path, status)
+6. System records `ksf_downloader_downloads` row (target_id, module_name, source_url, ref_type, ref_value, extraction_path, status)
 7. System shows success: "Download complete. Go to Module Administration to install."
 
 **Alternative Flow — Git Ref Unavailable:**
@@ -219,7 +219,7 @@
 **Basic Flow:**
 1. User opens Setup > FA Module Downloader > Status
 2. System unions two sources:
-   - `fa_downloads` history (append-only, latest record per module)
+   - `ksf_downloader_downloads` history (append-only, latest record per module)
    - `ModuleScanner` pass over `modules/` (marker file `.ksf_fa_downloader.json` carries the ref even if DB is lost)
 3. System displays:
    - Known Modules: name, installed (disk), ref, source

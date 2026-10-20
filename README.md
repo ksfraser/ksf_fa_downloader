@@ -15,7 +15,7 @@ It is **download-only by design** — after downloading, use FA's native
 ## Features
 
 ### Search Targets (v1.1)
-- CRUD configuration in `fa_download_targets` (unique `name`)
+- CRUD configuration in `ksf_downloader_targets` (unique `name`)
 - Five source types: `github_user`, `github_search`, `generic_listing`, `direct_repo`, `zip_dir`
 - `direct_repo` works with GitHub **and GitLab** (public projects; self-hosted detected via the v4 project API)
 - `zip_dir`: any web server directory serving `<module>.zip` files; the target's search pattern lists exact module names
@@ -38,7 +38,7 @@ It is **download-only by design** — after downloading, use FA's native
   opt-in** via a "Download full git history (development only)" checkbox
 
 ### History & Status
-- `fa_downloads` append-only history (newest first) with status/error
+- `ksf_downloader_downloads` append-only history (newest first) with status/error
 - Known Modules = modules-dir scan ∪ history (marker-backed ref fallback)
 
 ### Upgrade Checks

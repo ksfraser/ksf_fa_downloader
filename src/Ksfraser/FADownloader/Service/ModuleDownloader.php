@@ -10,7 +10,7 @@
  *   3. extract to a temp dir, strip the wrapper directory (GitHub `{repo}-{branch}`),
  *   4. move contents into <modules_dir>/<module_name>,
  *   5. write the `.ksf_fa_downloader.json` provenance marker,
- *   6. append a fa_downloads history row (downloaded|failed).
+ *   6. append a ksf_downloader_downloads history row (downloaded|failed).
  *
  * On any failure a 'failed' history row is recorded and the exception is
  * rethrown so the UI layer can present/record the outcome.

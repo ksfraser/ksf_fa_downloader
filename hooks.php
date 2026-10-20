@@ -100,8 +100,8 @@ class hooks_ksf_fa_downloader extends hooks
         }
 
         $updates = [
-            '01_fa_download_targets.sql' => ['fa_download_targets'],
-            '02_fa_downloads.sql' => ['fa_downloads'],
+            '01_ksf_downloader_targets.sql' => ['ksf_downloader_targets'],
+            '02_ksf_downloader_downloads.sql' => ['ksf_downloader_downloads'],
         ];
 
         return $this->update_databases($company, $updates, $check_only);

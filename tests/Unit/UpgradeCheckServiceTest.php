@@ -50,7 +50,7 @@ final class UpgradeCheckServiceTest extends TestCase
     private function service(array $targets, FakeSourceFactory $factory): UpgradeCheckService
     {
         $db = new ArrayDbAdapter();
-        $db->setTable('0_fa_download_targets', []);
+        $db->setTable('0_ksf_downloader_targets', []);
         $targetRepo = new TargetRepository($db);
         foreach ($targets as $target) {
             $targetRepo->insert($target);

@@ -144,7 +144,7 @@ priority: `<TARGET_NAME>_TOKEN` env → `GITHUB_TOKEN` env → configured
 
 ### 2.5 Status = DB history ∪ modules-dir scan
 
-`StatusService` unions `fa_downloads` history with a `ModuleScanner` pass over
+`StatusService` unions `ksf_downloader_downloads` history with a `ModuleScanner` pass over
 `modules/`, reading the `.ksf_fa_downloader.json` marker (ref travels with the
 directory and survives DB loss). The same union feeds the upgrade checker.
 
@@ -154,8 +154,8 @@ directory and survives DB loss). The same union feeds the upgrade checker.
 
 | Table | Purpose | Key Columns |
 |-------|---------|-------------|
-| `fa_download_targets` | Search-target config | id, name (unique), source_type, base_url, search_pattern, auth_type, auth_value, enabled |
-| `fa_downloads` | Append-only download log | id, target_id, module_name, source_url, ref_type, ref_value, extraction_path, status (downloaded/failed), downloaded_at, last_error |
+| `ksf_downloader_targets` | Search-target config | id, name (unique), source_type, base_url, search_pattern, auth_type, auth_value, enabled |
+| `ksf_downloader_downloads` | Append-only download log | id, target_id, module_name, source_url, ref_type, ref_value, extraction_path, status (downloaded/failed), downloaded_at, last_error |
 
 Tables are created with the hardcoded `0_` prefix in `sql/` (FA `db_import`
 does not resolve `@TB_PREF@`); PHP resolves `TB_PREF` at runtime.
@@ -205,5 +205,5 @@ Run: `vendor/bin/phpunit --no-coverage` (32 tests / 89 assertions as of 1.1.0).
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
-| 1.1.0 | Sep 2026 | KSF Development Team | PSR-4 rewrite: front controller + SRP UI views, configured search targets (4 source types), zip/git downloads with ref pinning, `fa_download_targets`/`fa_downloads` persistence, marker file, status/upgrade-check service (`upgrade_module` hook + cron CLI), capability-based security |
+| 1.1.0 | Sep 2026 | KSF Development Team | PSR-4 rewrite: front controller + SRP UI views, configured search targets (4 source types), zip/git downloads with ref pinning, `ksf_downloader_targets`/`ksf_downloader_downloads` persistence, marker file, status/upgrade-check service (`upgrade_module` hook + cron CLI), capability-based security |
 | 1.0.0 | May 2026 | KSF Development Team | Initial specification: hardcoded ksfraser module list, single download page (`pages/download.php`, `includes/`) |

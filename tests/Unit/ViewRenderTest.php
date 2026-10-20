@@ -38,7 +38,7 @@ final class ViewRenderTest extends TestCase
         $this->makeModule((string) $this->tmp, 'ksf_FA_Alpha');
 
         $this->db = new ArrayDbAdapter();
-        $this->db->setTable('0_fa_download_targets', [
+        $this->db->setTable('0_ksf_downloader_targets', [
             [
                 'id' => 1,
                 'name' => 'ksf_github',
@@ -50,7 +50,7 @@ final class ViewRenderTest extends TestCase
                 'enabled' => '1',
             ],
         ]);
-        $this->db->setTable('0_fa_downloads', [
+        $this->db->setTable('0_ksf_downloader_downloads', [
             [
                 'id' => 1,
                 'target_id' => 1,

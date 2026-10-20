@@ -2,7 +2,7 @@
 /**
  * HistoryView — SRP renderer for module status + download history.
  *
- * Shows the union of what is installed on disk and what fa_downloads records,
+ * Shows the union of what is installed on disk and what ksf_downloader_downloads records,
  * exposes the "check for upgrades" trigger, and renders the most recent
  * download attempts. When the controller supplies UpgradeCheckService results
  * these are merged as an upgrade-availability column (FR-STAT-001, FR-HIST-003).

@@ -47,7 +47,7 @@ Run: `vendor/bin/phpunit --no-coverage` (or with Xdebug on, plain
 
 #### TC-TGT-001: Insert assigns id and persists row
 Class `TargetRepositoryTest::testInsertPersistsRowAndAssignsId`. Seed empty
-`0_fa_download_targets`; insert `SearchTarget`; assert id 1, `findAll` returns
+`0_ksf_downloader_targets`; insert `SearchTarget`; assert id 1, `findAll` returns
 1, stored row columns match.
 
 #### TC-TGT-002: Empty optional columns stored as NULL
@@ -55,7 +55,7 @@ Class `TargetRepositoryTest::testInsertPersistsRowAndAssignsId`. Seed empty
 `auth_value` become SQL `NULL`.
 
 #### TC-TGT-003: Table name uses configured prefix
-`testTableViewUsesConfiguredPrefix` — `tableName()` = `{TB_PREF}fa_download_targets`
+`testTableViewUsesConfiguredPrefix` — `tableName()` = `{TB_PREF}ksf_downloader_targets`
 (under FAMock TB_PREF = `0_`).
 
 #### TC-TGT-004: findById / findByName / miss
@@ -125,7 +125,7 @@ trailing-slash trim.
 |----|----------|-------|----------|
 | TC-DL-001 | ZIP download path | Configure a github_user target; search a real repo; download; confirm extract + marker | module dir + `.ksf_fa_downloader.json` + history row `downloaded` |
 | TC-DL-002 | Git transport | Use a target whose `downloadUrl()` is '' (non-GitHub host) | `git clone`/`archive` used; ref checked out |
-| TC-DL-003 | Ref pinning | Download at a tag then at a commit | `fa_downloads` rows carry the pinned ref_type/value |
+| TC-DL-003 | Ref pinning | Download at a tag then at a commit | `ksf_downloader_downloads` rows carry the pinned ref_type/value |
 | TC-DL-004 | Overwrite protection | Attempt download of an existing module dir | `DownloaderException` "already exists"; no clobber |
 | TC-DL-005 | Failure history | Point target at an unreachable URL; search/download | `failed` row with `last_error`; page not crashed |
 | TC-UPG-006 | Upgrade check button + CLI | History page "Check for Upgrades"; `php bin/check-upgrades.php` | identical result rows; CLI exit 0 (1 on errored check) |

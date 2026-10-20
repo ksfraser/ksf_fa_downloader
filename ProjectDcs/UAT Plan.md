@@ -56,7 +56,7 @@ download/status history — end to end on the live FA instance
 5. Add a second target with a duplicate name; confirm a clear error.
 6. Delete the second target; confirm removal.
 
-**Expected Results:** CRUD round-trips against `fa_download_targets`;
+**Expected Results:** CRUD round-trips against `ksf_downloader_targets`;
 duplicate name rejected; list sorted by name.
 
 **Pass Criteria:**
@@ -110,7 +110,7 @@ duplicate name rejected; list sorted by name.
 
 **Pass Criteria:**
 - [ ] Directory + marker written
-- [ ] `fa_downloads` row records ref_type/ref_value/timestamp
+- [ ] `ksf_downloader_downloads` row records ref_type/ref_value/timestamp
 - [ ] No auth header leaked on zip (codeload downloads carry none)
 
 ### 2.5 Scenario: UAT-DL-003 — Overwrite Protection

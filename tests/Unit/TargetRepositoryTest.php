@@ -23,7 +23,7 @@ final class TargetRepositoryTest extends TestCase
     protected function setUp(): void
     {
         $this->db = new ArrayDbAdapter();
-        $this->db->setTable('0_fa_download_targets', []);
+        $this->db->setTable('0_ksf_downloader_targets', []);
     }
 
     private function repo(): TargetRepository
@@ -57,7 +57,7 @@ final class TargetRepositoryTest extends TestCase
         $this->assertSame(1, $inserted->getId());
         $this->assertCount(1, $this->repo()->findAll());
 
-        $row = $this->db->table('0_fa_download_targets')[0];
+        $row = $this->db->table('0_ksf_downloader_targets')[0];
         $this->assertSame('ksf_FA_Test', $row['name']);
         $this->assertSame('github_user', $row['source_type']);
         $this->assertSame('bearer', $row['auth_type']);
@@ -68,14 +68,14 @@ final class TargetRepositoryTest extends TestCase
     {
         $this->repo()->insert($this->target(0, 'ksf_nullish', 'generic_listing', '', 'none', ''));
 
-        $row = $this->db->table('0_fa_download_targets')[0];
+        $row = $this->db->table('0_ksf_downloader_targets')[0];
         $this->assertNull($row['search_pattern']);
         $this->assertNull($row['auth_value']);
     }
 
     public function testTableViewUsesConfiguredPrefix(): void
     {
-        $this->assertSame('0_fa_download_targets', $this->repo()->tableName());
+        $this->assertSame('0_ksf_downloader_targets', $this->repo()->tableName());
     }
 
     public function testFindByIdAndByName(): void

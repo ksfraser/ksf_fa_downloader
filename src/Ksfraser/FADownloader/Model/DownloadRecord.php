@@ -2,7 +2,7 @@
 /**
  * DownloadRecord — immutable value object for one download history row.
  *
- * Maps 1:1 to `fa_downloads` (FR-HIST-001/002, FR-STAT-001). Status is
+ * Maps 1:1 to `ksf_downloader_downloads` (FR-HIST-001/002, FR-STAT-001). Status is
  * either 'downloaded' or 'failed' (FR-STAT-002).
  *
  * Runtime is PHP 7.3.

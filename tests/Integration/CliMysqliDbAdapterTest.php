@@ -20,7 +20,7 @@
  *   vendor/bin/phpunit -c phpunit.integration.xml
  *
  * The scratch database must be disposable: the test creates and empties the
- * `0_fa_downloads` table in it.
+ * `0_ksf_downloader_downloads` table in it.
  *
  * @package Ksfraser\FADownloader\Tests\Integration
  */
@@ -63,7 +63,7 @@ final class CliMysqliDbAdapterTest extends TestCase
 
         $this->db = new CliMysqliDbAdapter($host, $user, (string) $pass, $this->dbName, $port);
         $this->db->query(
-            'CREATE TABLE IF NOT EXISTS `0_fa_downloads` (
+            'CREATE TABLE IF NOT EXISTS `0_ksf_downloader_downloads` (
               `id` INT(11) NOT NULL AUTO_INCREMENT,
               `target_id` INT(11) NULL DEFAULT NULL,
               `module_name` VARCHAR(128) NOT NULL,
@@ -79,7 +79,7 @@ final class CliMysqliDbAdapterTest extends TestCase
               KEY `idx_fa_downloads_target` (`target_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8'
         );
-        $this->db->query('DELETE FROM `0_fa_downloads`');
+        $this->db->query('DELETE FROM `0_ksf_downloader_downloads`');
     }
 
     public function testEscapeReturnsBareEscapedValue(): void

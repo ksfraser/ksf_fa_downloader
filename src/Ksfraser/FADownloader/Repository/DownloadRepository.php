@@ -1,6 +1,6 @@
 <?php
 /**
- * DownloadRepository — persistence for `fa_downloads` history (FR-HIST-001/002).
+ * DownloadRepository — persistence for `ksf_downloader_downloads` history (FR-HIST-001/002).
  *
  * Append-only log of every download attempt including failures (FR-STAT-002).
  * "Latest" per module = highest auto-increment id (chronological).
@@ -35,7 +35,7 @@ class DownloadRepository
     public function __construct(DbAdapterInterface $db, ?string $tablePrefix = null)
     {
         $this->db = $db;
-        $this->table = $this->resolvePrefix($tablePrefix) . 'fa_downloads';
+        $this->table = $this->resolvePrefix($tablePrefix) . 'ksf_downloader_downloads';
     }
 
     /**

@@ -3,7 +3,7 @@
  * StatusServiceTest — union of modules-dir scan + download history.
  *
  * Uses a scratch modules directory with marker-bearing modules and an
- * in-memory ArrayDbAdapter for fa_downloads.
+ * in-memory ArrayDbAdapter for ksf_downloader_downloads.
  *
  * @package Ksfraser\FADownloader\Tests\Unit
  */
@@ -53,7 +53,7 @@ final class StatusServiceTest extends TestCase
     private function service(array $downloadRows = []): StatusService
     {
         $db = new ArrayDbAdapter();
-        $db->setTable('0_fa_downloads', $downloadRows);
+        $db->setTable('0_ksf_downloader_downloads', $downloadRows);
 
         return new StatusService(
             new ModuleScanner((string) $this->tmp),

@@ -1,6 +1,6 @@
 <?php
 /**
- * TargetRepository — persistence for `fa_download_targets` (FR-TGT-001/002).
+ * TargetRepository — persistence for `ksf_downloader_targets` (FR-TGT-001/002).
  *
  * CRUD over DbAdapterInterface using only the shared SQL dialect. FA runtime
  * uses FaDbAdapter; tests use ArrayDbAdapter.
@@ -36,7 +36,7 @@ class TargetRepository
     public function __construct(DbAdapterInterface $db, ?string $tablePrefix = null)
     {
         $this->db = $db;
-        $this->table = $this->resolvePrefix($tablePrefix) . 'fa_download_targets';
+        $this->table = $this->resolvePrefix($tablePrefix) . 'ksf_downloader_targets';
     }
 
     /**

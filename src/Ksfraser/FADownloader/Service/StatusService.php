@@ -3,7 +3,7 @@
  * StatusService — union view of download history + installed modules on disk.
  *
  * Feeds the History UI and the UpgradeCheckService: for every module we know
- * (downloaded in fa_downloads and/or sitting in the modules directory) the
+ * (downloaded in ksf_downloader_downloads and/or sitting in the modules directory) the
  * service reports whether it is installed, what ref it is pinned at, and the
  * last outcome recorded in history (FR-STAT-001).
  *

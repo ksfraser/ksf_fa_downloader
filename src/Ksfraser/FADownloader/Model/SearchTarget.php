@@ -2,7 +2,7 @@
 /**
  * SearchTarget — immutable value object for one configured download source.
  *
- * Represents a row of `fa_download_targets`. Source types follow the v1.1
+ * Represents a row of `ksf_downloader_targets`. Source types follow the v1.1
  * spec (FR-TGT-001/002): github_user, github_search, generic_listing and
  * direct_repo. Auth is none/bearer/basic only (FR-AUTH-001); OAuth2
  * authorisation-code and HTML-form/cookie scraping are intentionally out of

@@ -35,10 +35,10 @@ Requirement ID prefixes:
 
 **Pre-conditions:**
 - User holds `FA_DL_MANAGE` capability
-- DB table `fa_download_targets` exists
+- DB table `ksf_downloader_targets` exists
 
 **Post-conditions:**
-- Target row created / updated / deleted in `fa_download_targets`
+- Target row created / updated / deleted in `ksf_downloader_targets`
 
 **Fields:**
 | Field | Type | Rule |
@@ -103,7 +103,7 @@ Requirement ID prefixes:
 - No ref semantics: `latestRef()` returns empty refs, so the upgrade checker degrades to its not-checkable state
 - No HTTP traffic at search time; the archive is fetched only on download
 
-**Non-2xx handling:** Download-time failures are recorded in `fa_downloads.last_error` per the FR-DL rules.
+**Non-2xx handling:** Download-time failures are recorded in `ksf_downloader_downloads.last_error` per the FR-DL rules.
 
 ---
 
@@ -361,7 +361,7 @@ Requirement ID prefixes:
 | Source trust | Targets admin-only; URLs validated at save (http/https) |
 | Path safety | Sanitized module names; no traversal; ZIP entry checks |
 | Credentials | Never logged/rendered; env-var override supported; stored behind FA auth |
-| Overwrites | Explicit replace/update only; analysis of impact on `fa_downloads` |
+| Overwrites | Explicit replace/update only; analysis of impact on `ksf_downloader_downloads` |
 
 ### 2.3 Error Recovery
 
@@ -378,5 +378,5 @@ Requirement ID prefixes:
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
-| 1.1.0 | Sep 2026 | KSF Development Team | Generalized to configurable search targets (URL + pattern), live search page, zip/git downloads with branch/tag/commit pinning, DB-backed `fa_download_targets` + `fa_downloads` for config/status/history, marker file, none/bearer/basic auth model |
+| 1.1.0 | Sep 2026 | KSF Development Team | Generalized to configurable search targets (URL + pattern), live search page, zip/git downloads with branch/tag/commit pinning, DB-backed `ksf_downloader_targets` + `ksf_downloader_downloads` for config/status/history, marker file, none/bearer/basic auth model |
 | 1.0.0 | May 2026 | KSF Development Team | Initial specification: fixed ksfraser module list, GitHub/Packagist download, env token |

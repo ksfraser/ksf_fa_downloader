@@ -4,7 +4,7 @@
  *
  * The engine behind the cross-module `upgrade_module` hook and the cron/CLI
  * check. For each module it compares what is currently deployed (marker ref,
- * falling back to the latest fa_downloads row) against the freshest ref the
+ * falling back to the latest ksf_downloader_downloads row) against the freshest ref the
  * configured sources advertise for that module.
  *
  * Semantics (v1.1): "latest" is the default branch advertised by the source.

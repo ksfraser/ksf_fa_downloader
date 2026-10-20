@@ -98,8 +98,8 @@ Two-step workflow (unchanged from v1): **this module downloads**, **FA Module Ad
 
 | Table | Purpose | Key Columns |
 |-------|---------|-------------|
-| `fa_download_targets` | Search-target configuration (admin-set) | id, name, source_type, base_url, search_pattern, auth_type, auth_value, enabled, timestamps |
-| `fa_downloads` | Download history/status (tool-written) | id, target_id, module_name, source_url, ref_type, ref_value, extraction_path, status, downloaded_at, last_error |
+| `ksf_downloader_targets` | Search-target configuration (admin-set) | id, name, source_type, base_url, search_pattern, auth_type, auth_value, enabled, timestamps |
+| `ksf_downloader_downloads` | Download history/status (tool-written) | id, target_id, module_name, source_url, ref_type, ref_value, extraction_path, status, downloaded_at, last_error |
 
 A module-directory marker file (`.ksf_fa_downloader.json`) is also written on each download so the recorded ref travels with the module directory and survives DB loss; the DB remains the primary query surface.
 
@@ -130,7 +130,7 @@ Sources are admin-configured. Examples of rate limits:
 ### 3.3 Authentication
 
 - Per-target auth type: `none`, `bearer`, or `basic`
-- Token from the target config (stored in `fa_download_targets.auth_value`) **or** referenced from an environment variable (e.g. `GITHUB_TOKEN`) to avoid persisting secrets
+- Token from the target config (stored in `ksf_downloader_targets.auth_value`) **or** referenced from an environment variable (e.g. `GITHUB_TOKEN`) to avoid persisting secrets
 - Applied as `Authorization: Bearer <t>` for bearer, `Authorization: Basic <base64>` for basic
 - No OAuth2 auth-code or cookie-session support (out of scope, §2.2)
 
@@ -147,7 +147,7 @@ Setup > FA Module Downloader > Search Targets
 Add/edit a target: name, source type, base URL, pattern, auth, enabled
     │
     ▼
-Save → target stored in fa_download_targets
+Save → target stored in ksf_downloader_targets
 ```
 
 ### 4.2 Search & Download Flow
