@@ -1,6 +1,6 @@
 <?php
 /**
- * ksf_fa_downloader — front controller.
+ * ksf_fa_downloader — front controller (module entry point).
  *
  * Single entry for the three module pages (targets / search / history). POSTs
  * are interpreted into actions against the services (CRUD targets, run a
@@ -8,9 +8,9 @@
  * active view. Markup lives only in the UI layer, never here.
  *
  * Page URLs (FA extension layout):
- *   <base>/modules/ksf_fa_downloader/pages/controller.php?view=targets
- *   <base>/modules/ksf_fa_downloader/pages/controller.php?view=search
- *   <base>/modules/ksf_fa_downloader/pages/controller.php?view=history
+ *   <base>/modules/ksf_fa_downloader/index.php?view=targets
+ *   <base>/modules/ksf_fa_downloader/index.php?view=search
+ *   <base>/modules/ksf_fa_downloader/index.php?view=history
  *
  * Security: the page is accessible to any logged-in session (SA_OPEN) and
  * mutating actions additionally require the FA_DL_MANAGE / FA_DL_DOWNLOAD
@@ -18,35 +18,26 @@
  *
  * Runtime is PHP 7.3.
  *
- * @package Ksfraser\FADownloader\Pages
+ * @package Ksfraser\FADownloader
  * @since 1.1.0
  */
 
 declare(strict_types=1);
 
-namespace Ksfraser\FADownloader\Pages;
-
 use Ksfraser\FADownloader\Bootstrap;
 use Ksfraser\FADownloader\Exception\DownloaderException;
+use Ksfraser\FADownloader\Model\DownloadRecord;
 use Ksfraser\FADownloader\Model\ModuleInfo;
+use Ksfraser\FADownloader\Model\ModuleName;
 use Ksfraser\FADownloader\Model\SearchTarget;
+use Ksfraser\FADownloader\Util\MarkerFile;
 use Ksfraser\FADownloader\UI\Messages;
 
-chdir(dirname(__DIR__));
-
-$vendorAutoload = __DIR__ . '/../vendor/autoload.php';
-if (!is_file($vendorAutoload)) {
-    $vendorAutoload = __DIR__ . '/../../vendor/autoload.php';
-}
-if (is_file($vendorAutoload)) {
-    require_once $vendorAutoload;
-}
-
-// Security area MUST be set before session.inc is included.
-// Resolve FA webroot from __DIR__ (pages -> ksf_fa_downloader -> modules -> webroot)
-// so it is unaffected by the chdir() above.
+// Resolve FA webroot relative to this file (modules/ksf_fa_downloader -> modules -> webroot).
+// Must be a relative path (not absolute) because FA reuses $path_to_root both for PHP includes
+// and for HTML/CSS URL prefixes; an absolute path breaks CSS links.
 $page_security = 'SA_OPEN';
-$path_to_root = dirname(__DIR__, 3);
+$path_to_root = '../../';
 include_once($path_to_root . "/includes/session.inc");
 // UI helpers (hidden/end_form/etc.) are not part of session.inc; FA pages
 // include ui.inc explicitly after the session.
@@ -54,6 +45,11 @@ include_once($path_to_root . "/includes/ui.inc");
 
 // Makes user_check_access() aware of extension security areas (FA_DL_*).
 add_access_extensions();
+
+$vendorAutoload = __DIR__ . '/vendor/autoload.php';
+if (is_file($vendorAutoload)) {
+    require_once $vendorAutoload;
+}
 
 $boot = new Bootstrap();
 $targetsView = $boot->targetsView();
@@ -93,39 +89,40 @@ if (!in_array($view, ['targets', 'search', 'history'], true)) {
 }
 
 // ---------------------------------------------------------------------------
+// GET-based edit/delete actions (regular links, no Ajax interception)
+// ---------------------------------------------------------------------------
+if ($view === 'targets' && isset($_GET['edit_id'])) {
+    $editing = $boot->targets()->findById((int) $_GET['edit_id']);
+    if ($editing !== null) {
+        $targetsView->setEditing($editing);
+    }
+}
+
+if ($view === 'targets' && isset($_GET['delete_id'])) {
+    if (!$hasCap('FA_DL_MANAGE')) {
+        Messages::error(_('You do not have permission to delete download targets.'));
+    } else {
+        try {
+            $boot->targets()->delete((int) $_GET['delete_id']);
+            $targetsView->refresh();
+            Messages::notify(_('Download target deleted.'));
+        } catch (DownloaderException $e) {
+            Messages::error($e->getMessage());
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // POST action handlers (notices are emitted before page() renders).
 // ---------------------------------------------------------------------------
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($view === 'targets') {
-        $rowAction = $targetsView->postedAction($_POST);
-
-        if ($rowAction !== null) {
-            if ($rowAction['action'] === 'delete') {
-                if (!$hasCap('FA_DL_MANAGE')) {
-                    Messages::error(_('You do not have permission to delete download targets.'));
-                } else {
-                    try {
-                        $boot->targets()->delete((int) $rowAction['id']);
-                        $targetsView->refresh();
-                        Messages::notify(_('Download target deleted.'));
-                    } catch (DownloaderException $e) {
-                        Messages::error($e->getMessage());
-                    }
-                }
-            } else {
-                $editing = $boot->targets()->findById((int) $rowAction['id']);
-                if ($editing !== null) {
-                    $targetsView->setEditing($editing);
-                }
-            }
-        }
-
         if (isset($_POST['save_target'])) {
             if (!$hasCap('FA_DL_MANAGE')) {
                 Messages::error(_('You do not have permission to manage download targets.'));
             } else {
                 try {
-                    $target = controllerParseTarget($_POST, $boot->targets());
+                    $target = indexParseTarget($_POST, $boot->targets());
                     if ($target->getId() > 0) {
                         $boot->targets()->update($target);
                         Messages::notify(sprintf(_('Download target "%s" updated.'), $target->getName()));
@@ -141,13 +138,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    // --- ZIP file upload (local install) ---
+    if ($view === 'targets' && isset($_POST['save_zip'])) {
+        if (!$hasCap('FA_DL_MANAGE')) {
+            Messages::error(_('You do not have permission to install modules.'));
+        } elseif (!function_exists('zip_open')) {
+            Messages::error(_('PHP ext-zip is required for ZIP uploads.'));
+        } elseif (!isset($_FILES['zip_file']) || $_FILES['zip_file']['error'] !== UPLOAD_ERR_OK) {
+            Messages::error(_('No valid ZIP file was uploaded.'));
+        } else {
+            $moduleName = trim((string) ($_POST['zip_module_name'] ?? ''));
+            try {
+                indexInstallZip($moduleName, $_FILES['zip_file']);
+                Messages::notify(_('Module installed from ZIP.'));
+            } catch (DownloaderException $e) {
+                Messages::error($e->getMessage());
+            }
+        }
+    }
+
     if ($view === 'search') {
-        $targetId = (int) ($_POST['target_id'] ?? 0);
-        $pattern = trim((string) ($_POST['pattern'] ?? ''));
+        $targetId = (int) ($_POST['target_id'] ?? $_GET['target_id'] ?? 0);
+        $filter = trim((string) ($_POST['filter'] ?? $_GET['filter'] ?? ''));
+        $url = trim((string) ($_POST['url'] ?? $_GET['url'] ?? ''));
 
         $searchView->setTargetId($targetId);
-        $searchView->setPattern($pattern);
-        controllerHydrateSearch($searchView, $_SESSION['ksf_fa_download_search'] ?? null, $targetId);
+        $searchView->setFilter($filter);
+        $searchView->setUrl($url);
+
+        // Look up the selected target to set sourceType for URL field label/disabled state.
+        if ($targetId > 0) {
+            $target = $searchView->searchTarget();
+            if ($target !== null) {
+                $searchView->setSourceType($target->getSourceType());
+                // Always use the target's stored URL (the POSTed url is from the
+                // previous target when the dropdown changed via onchange).
+                $searchView->setUrl($target->getBaseUrl());
+            }
+        }
+
+        indexHydrateSearch($searchView, $_SESSION['ksf_fa_download_search'] ?? null, $targetId);
 
         $isSearchRequest = isset($_POST['search']) || array_key_exists('target_id', $_POST);
         if ($isSearchRequest) {
@@ -160,10 +190,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     try {
                         $source = $boot->sourceFactory()->create($target);
-                        $results = $filterResults($source->search(), $pattern);
+                        $results = $filterResults($source->search(), $filter);
                         $_SESSION['ksf_fa_download_search'] = [
                             'target_id' => $target->getId(),
-                            'modules' => controllerEncodeResults($results),
+                            'modules' => indexEncodeResults($results),
                         ];
                         $searchView->setResults($results);
                     } catch (DownloaderException $e) {
@@ -182,9 +212,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($target === null) {
                     Messages::error(_('The download target is missing or disabled.'));
                 } else {
-                    $fullHistory = $searchView->postedFullHistory($_POST);
+                    $transportMode = $searchView->postedTransportMode($_POST);
                     try {
-                        $boot->downloader()->download($target, $downloadModule, '', '', $fullHistory);
+                        $boot->downloader()->download($target, $downloadModule, '', '', $transportMode);
                         Messages::notify(sprintf(_('Module "%s" downloaded.'), $downloadModule->getName()));
                     } catch (DownloaderException $e) {
                         Messages::error($e->getMessage());
@@ -232,7 +262,7 @@ end_page();
  * @return SearchTarget
  * @throws DownloaderException On invalid input.
  */
-function controllerParseTarget(array $post, $targets): SearchTarget
+function indexParseTarget(array $post, $targets): SearchTarget
 {
     $id = (int) ($post['target_id'] ?? 0);
     $name = trim((string) ($post['name'] ?? ''));
@@ -275,7 +305,7 @@ function controllerParseTarget(array $post, $targets): SearchTarget
  * @param int                                    $targetId
  * @return void
  */
-function controllerHydrateSearch($searchView, ?array $cached, int $targetId): void
+function indexHydrateSearch($searchView, ?array $cached, int $targetId): void
 {
     if ($cached === null || !is_array($cached)) {
         return;
@@ -297,7 +327,7 @@ function controllerHydrateSearch($searchView, ?array $cached, int $targetId): vo
  * @param array<int, ModuleInfo> $results
  * @return array<int, array<string, string>>
  */
-function controllerEncodeResults(array $results): array
+function indexEncodeResults(array $results): array
 {
     $encoded = [];
     foreach ($results as $module) {
@@ -305,4 +335,122 @@ function controllerEncodeResults(array $results): array
     }
 
     return $encoded;
+}
+
+/**
+ * Install a module from an uploaded ZIP file.
+ *
+ * Extracts to temp dir, determines module name, moves into modules/,
+ * writes the provenance marker and records history.
+ *
+ * @param string $moduleName
+ * @param array  $file $_FILES entry for the ZIP
+ * @return void
+ * @throws DownloaderException On any upload/extraction failure.
+ */
+function indexInstallZip(string $moduleName, array $file): void
+{
+    global $path_to_root;
+
+    $modulesDir = dirname(__DIR__, 1); // modules/
+
+    $zipPath = $file['tmp_name'] ?? '';
+    if ($zipPath === '' || !is_file($zipPath)) {
+        throw new DownloaderException(_('Uploaded ZIP file is missing.'));
+    }
+
+    $zip = new \ZipArchive();
+    $open = $zip->open($zipPath);
+    if ($open !== true) {
+        throw new DownloaderException(_('Failed to open uploaded ZIP archive.'));
+    }
+
+    $extract = sys_get_temp_dir() . '/ksf_zip_' . bin2hex(random_bytes(6));
+    if (!mkdir($extract, 0775, true)) {
+        $zip->close();
+        throw new DownloaderException(_('Cannot create temporary extraction directory.'));
+    }
+
+    try {
+        $zip->extractTo($extract);
+        $zip->close();
+
+        // Determine module name: use POSTed name, else top-level dir in ZIP.
+        if ($moduleName === '') {
+            $entries = scandir($extract);
+            $topDirs = [];
+            foreach ($entries as $e) {
+                if ($e !== '.' && $e !== '..' && is_dir($extract . '/' . $e)) {
+                    $topDirs[] = $e;
+                }
+            }
+            if (count($topDirs) === 1) {
+                $moduleName = $topDirs[0];
+            } else {
+                // Fall back to ZIP filename without extension.
+                $moduleName = pathinfo($file['name'] ?? 'module', PATHINFO_FILENAME);
+            }
+        }
+
+        $moduleName = ModuleName::sanitize($moduleName);
+        if ($moduleName === '') {
+            throw new DownloaderException(_('Invalid module name.'));
+        }
+
+        $finalDir = $modulesDir . '/' . $moduleName;
+        if (is_dir($finalDir)) {
+            throw new DownloaderException(
+                _('Module directory "%s" already exists.', [$moduleName])
+            );
+        }
+
+        // Move extracted contents into finalDir (strip single wrapper dir).
+        $entries = scandir($extract);
+        if (count($entries) === 2 && isset($entries[1]) && is_dir($extract . '/' . $entries[1])) {
+            $src = $extract . '/' . $entries[1];
+        } else {
+            $src = $extract;
+        }
+        if (!is_dir($finalDir)) {
+            mkdir($finalDir, 0775, true);
+        }
+        foreach (scandir($src) as $e) {
+            if ($e === '.' || $e === '..') {
+                continue;
+            }
+            rename($src . '/' . $e, $finalDir . '/' . $e);
+        }
+
+        // Write provenance marker.
+        MarkerFile::write($finalDir, [
+            'module_name' => $moduleName,
+            'source_type' => 'local_zip',
+            'source_url' => $file['name'] ?? '',
+            'source_target' => 'local_upload',
+            'ref_type' => '',
+            'ref_value' => '',
+            'transport_mode' => 'files',
+            'downloaded_at' => date('c'),
+        ]);
+
+        // Record history (boot not available here; use direct DB via Bootstrap).
+        $boot = new Bootstrap();
+        $boot->downloads()->record([
+            'target_id' => 0,
+            'module_name' => $moduleName,
+            'source_url' => $file['name'] ?? '',
+            'ref_type' => '',
+            'ref_value' => '',
+            'extraction_path' => $finalDir,
+            'status' => DownloadRecord::STATUS_DOWNLOADED,
+            'downloaded_at' => date('Y-m-d H:i:s'),
+            'last_error' => '',
+        ]);
+    } finally {
+        if (is_dir($extract)) {
+            array_map('unlink', glob($extract . '/*.*'));
+            @rmdir($extract);
+        }
+        @unlink($zipPath);
+    }
 }

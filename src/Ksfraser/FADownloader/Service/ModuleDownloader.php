@@ -74,9 +74,9 @@ class ModuleDownloader
      *
      * @param SearchTarget $target
      * @param ModuleInfo   $module
-     * @param string       $refType  Override ref type ('', default from module)
-     * @param string       $refValue Override ref value
-     * @param bool         $fullHistory Opt into the full git history (devel only)
+     * @param string       $refType      Override ref type ('', default from module)
+     * @param string       $refValue     Override ref value
+     * @param string       $transportMode 'files' (ZIP snapshot), 'shallow' (git --depth 1), 'full' (git clone)
      * @return DownloadRecord
      *
      * @throws DownloaderException On any download/extraction failure.
@@ -86,7 +86,7 @@ class ModuleDownloader
         ModuleInfo $module,
         string $refType = '',
         string $refValue = '',
-        bool $fullHistory = false
+        string $transportMode = 'files'
     ): DownloadRecord {
         $name = ModuleName::sanitize($module->getName());
 
@@ -95,6 +95,12 @@ class ModuleDownloader
             $refValue = $module->getRefValue();
         }
         Refs::validate($refType, $refValue);
+
+        if (!in_array($transportMode, ['files', 'shallow', 'full'], true)) {
+            throw new DownloaderException(
+                'Invalid transport mode "' . $transportMode . '". Expected files|shallow|full.'
+            );
+        }
 
         if ($this->scanner->directoryExists($name)) {
             throw new DownloaderException(
@@ -108,7 +114,7 @@ class ModuleDownloader
         $error = '';
 
         try {
-            $this->extractInto($target, $module, $refType, $refValue, $tmpDir, $finalDir, $fullHistory);
+            $this->extractInto($target, $module, $refType, $refValue, $tmpDir, $finalDir, $transportMode);
 
             MarkerFile::write($finalDir, [
                 'module_name' => $name,
@@ -117,7 +123,7 @@ class ModuleDownloader
                 'source_target' => $target->getName(),
                 'ref_type' => $refType,
                 'ref_value' => $refValue,
-                'full_history' => $fullHistory,
+                'transport_mode' => $transportMode,
                 'downloaded_at' => date('c'),
             ]);
         } catch (DownloaderException $e) {
@@ -166,16 +172,13 @@ class ModuleDownloader
     /**
      * Resolve the transport and fill $finalDir with the module contents.
      *
-     * Full-history downloads intentionally skip the zip snapshot transport
-     * and always go through git so the complete .git history is preserved.
-     *
      * @param SearchTarget $target
      * @param ModuleInfo   $module
      * @param string       $refType
      * @param string       $refValue
      * @param string       $tmpDir
      * @param string       $finalDir
-     * @param bool         $fullHistory
+     * @param string       $transportMode 'files' (ZIP snapshot), 'shallow' (git --depth 1), 'full' (git clone)
      * @return void
      */
     private function extractInto(
@@ -185,13 +188,14 @@ class ModuleDownloader
         string $refValue,
         string $tmpDir,
         string $finalDir,
-        bool $fullHistory
+        string $transportMode
     ): void {
-        if ($fullHistory) {
-            $this->cloneInto($module, $refType, $refValue, $tmpDir, $finalDir, true);
+        if ($transportMode === 'shallow' || $transportMode === 'full') {
+            $this->cloneInto($module, $refType, $refValue, $tmpDir, $finalDir, $transportMode);
 
             return;
         }
+        // 'files' mode: try ZIP snapshot first, fall back to shallow clone if no zip transport.
         $source = $this->sources->create($target);
         $zipUrl = $source->downloadUrl($module->getName(), $refType, $refValue);
 
@@ -201,18 +205,18 @@ class ModuleDownloader
             return;
         }
 
-        $this->cloneInto($module, $refType, $refValue, $tmpDir, $finalDir, false);
+        $this->cloneInto($module, $refType, $refValue, $tmpDir, $finalDir, 'shallow');
     }
 
     /**
-     * git-clone transport, shallow by default (no history) or full when opted in.
+     * git-clone transport: 'shallow' (--depth 1) or 'full' (no depth limit).
      *
      * @param ModuleInfo $module
      * @param string     $refType
      * @param string     $refValue
      * @param string     $tmpDir
      * @param string     $finalDir
-     * @param bool       $fullHistory
+     * @param string     $transportMode 'shallow' or 'full'
      * @return void
      */
     private function cloneInto(
@@ -221,7 +225,7 @@ class ModuleDownloader
         string $refValue,
         string $tmpDir,
         string $finalDir,
-        bool $fullHistory
+        string $transportMode
     ): void {
         $repoUrl = $module->getSourceUrl();
         if ($repoUrl === '') {
@@ -229,6 +233,7 @@ class ModuleDownloader
                 'Module "' . $module->getName() . '" has neither a zip URL nor a git URL.'
             );
         }
+        $fullHistory = $transportMode === 'full';
         Git::cloneRef($repoUrl, $refType, $refValue, $tmpDir . '/repo', $fullHistory);
         if (!is_dir($finalDir)) {
             mkdir($finalDir, 0775, true);

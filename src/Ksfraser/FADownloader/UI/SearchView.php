@@ -2,7 +2,7 @@
 /**
  * SearchView — SRP renderer for the search + download page.
  *
- * Owns the source-search form (target + optional pattern) and the results
+ * Owns the source-search form (target + optional filter) and the results
  * listing with per-module download actions. Interprets a posted download
  * button back into a ModuleInfo so the controller never touches markup.
  *
@@ -33,7 +33,13 @@ class SearchView
     private $targetId;
 
     /** @var string */
-    private $pattern;
+    private $filter;
+
+    /** @var string|null */
+    private $url;
+
+    /** @var string|null */
+    private $sourceType;
 
     /** @var array<int, ModuleInfo>|null */
     private $results;
@@ -41,13 +47,17 @@ class SearchView
     /**
      * @param TargetRepository $targets
      * @param ModuleScanner    $scanner
+     * @param string|null      $url       URL/slug value for the selected target
+     * @param string|null      $sourceType source type of the selected target
      */
-    public function __construct(TargetRepository $targets, ModuleScanner $scanner)
+    public function __construct(TargetRepository $targets, ModuleScanner $scanner, ?string $url = null, ?string $sourceType = null)
     {
         $this->targets = $targets;
         $this->scanner = $scanner;
         $this->targetId = 0;
-        $this->pattern = '';
+        $this->filter = '';
+        $this->url = $url;
+        $this->sourceType = $sourceType;
         $this->results = null;
     }
 
@@ -61,12 +71,30 @@ class SearchView
     }
 
     /**
-     * @param string $pattern
+     * @param string $filter
      * @return void
      */
-    public function setPattern(string $pattern): void
+    public function setFilter(string $filter): void
     {
-        $this->pattern = $pattern;
+        $this->filter = $filter;
+    }
+
+    /**
+     * @param string|null $url
+     * @return void
+     */
+    public function setUrl(?string $url): void
+    {
+        $this->url = $url;
+    }
+
+    /**
+     * @param string|null $sourceType
+     * @return void
+     */
+    public function setSourceType(?string $sourceType): void
+    {
+        $this->sourceType = $sourceType;
     }
 
     /**
@@ -125,14 +153,26 @@ class SearchView
     }
 
     /**
+     * The transport mode posted with the download request.
+     *
+     * @param array<string, mixed> $post
+     * @return string 'files'|'shallow'|'full'
+     */
+    public function postedTransportMode(array $post): string
+    {
+        return $post['transport_mode'] ?? 'files';
+    }
+
+    /**
      * Whether the download form requested the full git history (devel only).
      *
+     * @deprecated Use postedTransportMode() instead.
      * @param array<string, mixed> $post
      * @return bool
      */
     public function postedFullHistory(array $post): bool
     {
-        return isset($post['full_history']);
+        return $this->postedTransportMode($post) === 'full';
     }
 
     /**
@@ -141,6 +181,7 @@ class SearchView
     public function render(): void
     {
         Form::heading('Search and Download Modules');
+        NavBar::render('search');
         $this->renderSearchForm();
         $this->renderResults();
     }
@@ -150,29 +191,7 @@ class SearchView
      */
     private function renderSearchForm(): void
     {
-        $options = [];
-        $selected = '';
-        foreach ($this->targets->findAll() as $target) {
-            if (!$target->isEnabled()) {
-                continue;
-            }
-            $options[(string) $target->getId()] = $target->getName();
-            if ($this->targetId === $target->getId()) {
-                $selected = (string) $target->getId();
-            }
-        }
-        if ($selected === '' && $options !== []) {
-            // First visit: preselect the first enabled target.
-            $selected = (string) array_key_first($options);
-            $this->targetId = (int) $selected;
-        }
-
-        Form::open();
-        Form::hidden('view', 'search');
-        Form::selectRow(_('Target'), 'target_id', $options, $selected, true);
-        Form::textRow(_('Pattern (optional)'), 'pattern', $this->pattern, 40, 128);
-        Form::submit('search', _('Search'));
-        Form::close();
+        (new SearchForm($this->targets, $this->targetId, $this->filter, $this->url, $this->sourceType))->render();
     }
 
     /**
@@ -180,12 +199,33 @@ class SearchView
      */
     private function renderResults(): void
     {
+        // Transport mode radio buttons always render (even with no results).
+        Form::open();
+        Form::hidden('view', 'search');
+        Form::hidden('target_id', (string) $this->targetId);
+        Form::hidden('filter', $this->filter);
+
+        $transportModes = [
+            'files'   => _('Just Files (Prod) — ZIP snapshot, no .git history'),
+            'shallow' => _('Shallow Clone (Integration) — git clone --depth 1'),
+            'full'    => _('Full Clone (Dev) — complete git history'),
+        ];
+        $selectedMode = 'files';
+        echo '<table class="tablestyle" cellpadding="2" cellspacing="0">';
+        echo '<tr class="tableheader"><th colspan="2">' . _('Download Transport') . '</th></tr>';
+        foreach ($transportModes as $mode => $label) {
+            $checked = $mode === $selectedMode ? ' checked' : '';
+            echo '<tr><td class="label"><label><input type="radio" name="transport_mode" value="' . $mode . '"' . $checked . '> ' . $label . '</label></td></tr>';
+        }
+        echo '</table>';
+
         if ($this->results === null) {
+            Form::close();
             return;
         }
         if ($this->results === []) {
-            Messages::notify(_('No modules matched the target source / pattern.'));
-
+            Messages::notify(_('No modules matched the target source / filter.'));
+            Form::close();
             return;
         }
 
@@ -200,11 +240,6 @@ class SearchView
             ];
         }
 
-        Form::open();
-        Form::hidden('view', 'search');
-        Form::hidden('target_id', (string) $this->targetId);
-        Form::hidden('pattern', $this->pattern);
-        Form::checkRow(_('Download full git history (development only)'), 'full_history', false);
         SimpleTable::render(
             [
                 ['key' => 'name', 'label' => _('Module')],

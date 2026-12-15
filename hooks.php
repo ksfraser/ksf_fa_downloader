@@ -58,7 +58,7 @@ class hooks_ksf_fa_downloader extends hooks
             return;
         }
 
-        $base = $path_to_root . '/modules/' . $this->module_name . '/pages/controller.php';
+        $base = $path_to_root . '/modules/' . $this->module_name . '/index.php';
         $app->add_rapp_function(0, _('FA Module Downloader'), $base . '?view=targets', 'FA_DL_MANAGE', MENU_SETTINGS);
         $app->add_rapp_function(1, _('Search Modules'), $base . '?view=search', 'FA_DL_DOWNLOAD', MENU_SETTINGS);
         $app->add_rapp_function(2, _('Module Status'), $base . '?view=history', 'FA_DL_VIEW', MENU_SETTINGS);

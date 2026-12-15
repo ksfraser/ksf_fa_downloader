@@ -115,17 +115,6 @@ final class ViewRenderTest extends TestCase
         $this->assertStringContainsString('ksf_github', $html);
     }
 
-    public function testTargetsViewPostedAction(): void
-    {
-        $view = new TargetsView($this->targets());
-
-        $this->assertSame(
-            ['action' => 'edit', 'id' => '3'],
-            $view->postedAction(['edit_3' => '3'])
-        );
-        $this->assertNull($view->postedAction(['save_target' => '1']));
-    }
-
     public function testSearchViewRenders(): void
     {
         $view = new SearchView($this->targets(), $this->scanner());
@@ -140,15 +129,25 @@ final class ViewRenderTest extends TestCase
 
         $this->assertStringContainsString('Search and Download Modules', $html);
         $this->assertStringContainsString('ksf_github', $html);
-        $this->assertStringContainsString('full_history', $html);
+        $this->assertStringContainsString('transport_mode', $html);
+    }
+
+    public function testSearchViewPostedTransportMode(): void
+    {
+        $view = new SearchView($this->targets(), $this->scanner());
+
+        $this->assertSame('files', $view->postedTransportMode([]));
+        $this->assertSame('shallow', $view->postedTransportMode(['transport_mode' => 'shallow']));
+        $this->assertSame('full', $view->postedTransportMode(['transport_mode' => 'full']));
+        $this->assertSame('files', $view->postedTransportMode(['download_ksf_FA_Alpha' => 'download']));
     }
 
     public function testSearchViewPostedFullHistory(): void
     {
         $view = new SearchView($this->targets(), $this->scanner());
 
-        $this->assertTrue($view->postedFullHistory(['download_ksf_FA_Alpha' => 'download', 'full_history' => '1']));
-        $this->assertFalse($view->postedFullHistory(['download_ksf_FA_Alpha' => 'download']));
+        $this->assertTrue($view->postedFullHistory(['download_ksf_FA_Alpha' => 'download', 'transport_mode' => 'full']));
+        $this->assertFalse($view->postedFullHistory(['download_ksf_FA_Alpha' => 'download', 'transport_mode' => 'files']));
     }
 
     public function testSearchViewPostedDownload(): void

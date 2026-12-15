@@ -71,6 +71,7 @@ class HistoryView
     public function render(): void
     {
         Form::heading(_('Module Status and Download History'));
+        NavBar::render('history');
         $this->renderUpgradeTrigger();
         $this->renderStatusTable();
         $this->renderHistoryTable();
@@ -83,9 +84,11 @@ class HistoryView
     {
         Form::open();
         Form::hidden('view', 'history');
-        echo '<p>';
+        Form::startTable();
+        echo '<tr><td>';
         Form::submit('check_upgrades', _('Check for Upgrades'));
-        echo '</p>';
+        echo '</td></tr>';
+        Form::endTable();
         Form::close();
     }
 

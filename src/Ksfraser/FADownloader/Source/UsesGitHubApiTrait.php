@@ -200,29 +200,38 @@ trait UsesGitHubApiTrait
     }
 
     /**
-     * Parse api base + owner out of a configured base URL.
+     * Parse api base + owner out of a configured base URL or plain slug.
      *
-     * Accepts `https://api.github.com/users/<owner>`, the bare API host, or a
-     * `https://github.com/<owner>` shorthand.
+     * Accepts `https://api.github.com/users/<owner>`, `https://github.com/<owner>`,
+     * or a plain owner slug like `ksfraser`.
      *
      * @param string $baseUrl
      * @return array{0: string, 1: string} [apiBase, owner]
      */
     private function parseEndpoint(string $baseUrl): array
     {
-        $parts = parse_url($baseUrl);
-        $host = isset($parts['host']) ? (string) $parts['host'] : 'api.github.com';
-        $path = isset($parts['path']) ? trim((string) $parts['path'], '/') : '';
-
         $apiBase = 'https://api.github.com';
         $owner = '';
+
+        if ($baseUrl === '') {
+            return [$apiBase, $owner];
+        }
+
+        // Plain slug (no URL scheme) - treat as owner name directly.
+        if (!preg_match('~^https?://', $baseUrl)) {
+            $owner = trim($baseUrl);
+            return [$apiBase, $owner];
+        }
+
+        $parts = parse_url($baseUrl);
+        $host = isset($parts['host']) ? (string) $parts['host'] : '';
+        $path = isset($parts['path']) ? trim((string) $parts['path'], '/') : '';
 
         if ($host === 'api.github.com') {
             if (preg_match('~^users/([^/]+)$~', $path, $m)) {
                 $owner = $m[1];
             }
         } else {
-            // https://github.com/<owner> shorthand
             if ($path !== '') {
                 $owner = explode('/', $path)[0];
             }

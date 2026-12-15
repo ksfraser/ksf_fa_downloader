@@ -22,16 +22,21 @@ final class Form
     /**
      * @param string $action
      * @param string $method
+     * @param bool   $multi  multipart/form-data (for file uploads)
      * @return void
      */
-    public static function open(string $action = '', string $method = 'POST'): void
+    public static function open(string $action = '', string $method = 'POST', bool $multi = false): void
     {
         if (function_exists('start_form')) {
-            start_form(false, $action !== '' ? $action : null, $method);
+            // FA 2.4 start_form signature: ($multi=false, $dummy=false, $action="", $name="").
+            // Pass an explicit action URL so FA emits action='...' not action='POST'.
+            $formAction = $action !== '' ? $action : ($_SERVER['PHP_SELF'] ?? '');
+            start_form($multi, false, $formAction);
 
             return;
         }
         echo '<form method="' . htmlspecialchars($method, ENT_QUOTES)
+            . '" enctype="' . ($multi ? 'multipart/form-data' : 'application/x-www-form-urlencoded')
             . '" action="' . htmlspecialchars($action, ENT_QUOTES) . '">' . "\n";
     }
 
@@ -46,6 +51,37 @@ final class Form
             return;
         }
         echo "</form>\n";
+    }
+
+    /**
+     * Open a table for form rows (delegates to FA's start_table()).
+     *
+     * @return void
+     */
+    public static function startTable(): void
+    {
+        if (function_exists('start_table')) {
+            $tableClass = defined('TABLESTYLE') ? TABLESTYLE : 0;
+            start_table($tableClass);
+
+            return;
+        }
+        echo "<table class='tablestyle' cellpadding='2' cellspacing='0'>\n";
+    }
+
+    /**
+     * Close a table opened by startTable().
+     *
+     * @return void
+     */
+    public static function endTable(): void
+    {
+        if (function_exists('end_table')) {
+            end_table();
+
+            return;
+        }
+        echo "</table>\n";
     }
 
     /**
@@ -89,8 +125,24 @@ final class Form
     }
 
     /**
+     * @param string $label
+     * @param string $name
+     * @return void
+     */
+    public static function fileRow(string $label, string $name): void
+    {
+        if (function_exists('file_row')) {
+            file_row($label, $name);
+
+            return;
+        }
+        echo '<tr><td class="label">' . self::h($label) . '</td>'
+            . '<td><input type="file" name="' . self::h($name) . '"></td></tr>' . "\n";
+    }
+
+    /**
      * @param string                    $label
-     * @param string                    $name
+     * @param string $name
      * @param array<int|string, string> $options id => label
      * @param string                    $selected
      * @param bool                      $submitOnChange
@@ -107,14 +159,15 @@ final class Form
 
             return;
         }
-        echo '<p><label>' . self::h($label) . '</label><select name="' . self::h($name) . '"'
+        echo '<tr><td class="label">' . self::h($label) . '</td>'
+            . '<td><select name="' . self::h($name) . '"'
             . ($submitOnChange ? ' onchange="this.form.submit()"' : '') . '>';
         foreach ($options as $id => $optionLabel) {
             $sel = (string) $id === (string) $selected ? ' selected' : '';
             echo '<option value="' . self::h((string) $id) . '"' . $sel . '>'
                 . self::h((string) $optionLabel) . '</option>';
         }
-        echo '</select></p>' . "\n";
+        echo '</select></td></tr>' . "\n";
     }
 
     /**
@@ -130,8 +183,8 @@ final class Form
 
             return;
         }
-        echo '<p><label><input type="checkbox" name="' . self::h($name) . '" value="1"'
-            . ($checked ? ' checked' : '') . '> ' . self::h($label) . '</label></p>' . "\n";
+        echo '<tr><td class="label"><label><input type="checkbox" name="' . self::h($name) . '" value="1"'
+            . ($checked ? ' checked' : '') . '> ' . self::h($label) . '</label></td></tr>' . "\n";
     }
 
     /**
@@ -159,7 +212,9 @@ final class Form
     {
         if (function_exists('submit')) {
             $echo = true;
-            submit($name, $label, $echo, '', $class);
+            // Empty string means no ajax aspect (regular full-page submit).
+            $atype = $class === '' ? false : $class;
+            submit($name, $label, $echo, '', $atype);
 
             return;
         }

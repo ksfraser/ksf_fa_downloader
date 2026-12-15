@@ -140,6 +140,7 @@ Every ksf FA module follows this layout:
 
 ```
 <module>/
+├── _init/                  config        (FA control file — Version, FA-Version, PHP-Version)
 ├── sql/               <table>.sql  (one file per table; retag/contact-type SQL)
 ├── includes/          *_db.inc     ({table}_db.inc — write_{table}(), get_{table}(), delete_{table}())
 ├── pages/             UI pages
@@ -148,6 +149,33 @@ Every ksf FA module follows this layout:
 ├── composer.json      PSR-4 autoload
 └── ProjectDocs/       Requirements.md, RTM.md, BABOK.md, UML.md
 ```
+
+### `_init/config` — FA control file (mandatory)
+
+FA's `get_control_file()` (`includes/packages.inc:164`) reads `_init/config` via `gzopen()` and extracts the `Version` key. Without this file, `local_extension()` (`admin/inst_module.php:37-43`) stores version `'-'`, and `check_src_ext_version()` (`includes/packages.inc:733`) always rejects `'-'` — producing:
+
+> Package 'X' with version '-' is incompatible with current application version '2.4.3' and cannot be activated.
+
+**Format** (plain text, gzip-readable — write with `gzip -c` or just plain ASCII; `gzopen()` handles both):
+
+```
+Package: ksf_FA_<Module>
+Name: ksf_FA_<Module>
+Description: KSF FrontAccounting Module
+Author: Kevin Fraser <kevin@ksfraser.com>
+Maintenance: Kevin Fraser <kevin@ksfraser.com>
+Homepage: http://ksfraser.com
+Type: extension
+InstallPath: modules/ksf_FA_<Module>
+Filename: ksf_FA_<Module>
+Version: 2.4.0
+FA-Version: 2.4
+PHP-Version: 7.3
+```
+
+**Version rule:** `check_src_ext_version()` compares major.minor (compat_levels=2) against the FA app version. For FA 2.4.3, the module `Version` must have major ≥ 2 and minor ≥ 4 (e.g. `2.4.0`). A `Version` of `1.0.0` would fail (`1 < 2`).
+
+**Cached copy:** FA also caches the version in `company/<n>/installed_extensions.php`. After creating/editing `_init/config`, update the cached `version` there too (or delete+re-add the module via Install/Activate) — FA does not re-read `_init/config` for already-cached entries. Bind mounts are live; no container restart is required.
 
 Each table gets a `{table}_db.inc` gateway exposing `write_{table}()` /
 `get_{table}()` / `delete_{table}()` (Table Gateway pattern).
@@ -186,11 +214,20 @@ Each table gets a `{table}_db.inc` gateway exposing `write_{table}()` /
   `~/ksf_Infrastructure/fa_modules/<Module>` is a **deployment bind copy only** —
   never create/edit/commit code there.
 - Flow: develop → test → `php -l` → commit/branch → push → merge → deploy.
+- **Commit/push often** (after each coherent working increment). If shared docs (`AGENTS.md` / `AGENTS_ARCH.md`, hardlinked across repos) have changed, commit/push those doc changes first, then commit/push the code changes you are working on.
 - Deploy at the bind point: `git stash -u && git pull origin <branch> && git stash pop`,
   then re-run architecture-doc hardlinks (`ln -f`) if they were clobbered.
 - Container deploy: run `composer install --no-dev` (a `require-dev` that pulls
   PHP 8+ transitive deps breaks a PHP 7.x container) — pin
   `config.platform.php` to the container's PHP where needed.
+
+- **Bind mounts are live — no container restart needed.** Files copied into
+  `ksf_Infrastructure/fa_modules/<Module>/` are immediately visible inside the
+  running container at `/var/www/html/modules/<Module>/` (the host bind mount is
+  propagated live). You do NOT need to `podman restart` after deploying a new
+  `_init/config`, `hooks.php`, page, or SQL file — FA re-reads them on the next
+  request/module-list refresh. Restarting is only required for non-mounted
+  changes (e.g. system packages, `php.ini`, container image rebuilds).
 
 ### Dev tree vs deploy tree — three different topologies (verified 2026-10)
 
@@ -329,7 +366,129 @@ The guard is **namespace-scoped** (sentinel constant derived from `__NAMESPACE__
 - The package's own `ksf_FA_Common/src/Utils/ComposerDependencies.php` (in the
   `Common\Utils` namespace) uses the identical guard and may also be loaded; it
   additionally defines the legacy constant for backward compatibility with older
-  copies. Do NOT copy that file into a module — copy the `.template.php`.
+   copies. Do NOT copy that file into a module — copy the `.template.php`.
+
+### ComposerDependencies gotchas — ksf_FA_Amortization activation failure (verified 2026-12)
+
+`ksf_FA_Amortization` activation failed hard with `Class 'references' not found`
+at `includes/session.inc:469`. Root cause: three issues in `hooks.php` /
+`ComposerDependencies.php`, each violating the Calendar / Lead pattern:
+
+**1. Namespace case must match `composer.json` PSR-4.**
+`ComposerDependencies.php` declared `namespace Ksfraser\FrontAccounting\Amortization\Utils`
+(capital `K`). All working modules (Calendar, Lead, ProductAttributes) use
+lowercase `ksfraser\...`, matching the `psr-4` map in `composer.json`. The
+`hooks.php` static call must use the same case:
+`\ksfraser\FrontAccounting\Amortization\Utils\ComposerDependencies::ensure(...)`.
+
+**2. Restore working directory after `exec('composer install ...')`.**
+`ComposerDependencies::ensure()` runs `chdir($moduleDir)` but did not restore
+the previous cwd afterward. Calendar's copy saves `$cwd = getcwd()` and
+`chdir($cwd)` after `exec`. Without restoration, FA's subsequent include chain
+(`session.inc` → `main.inc` → native `references_inc`) resolves relative paths
+from the wrong directory, breaking native class loading (`references` class not
+found at `session.inc:469`).
+
+**3. Define `SS_` before any autoloader registration in `hooks.php`.**
+`hooks.php` is included inside FA's `session.inc` (line 392-393), *before*
+`main.inc` loads native FA classes like `references` (line 456) and before
+`$Refs = new references()` (line 469). `SS_ksf_FA_Amortization` must be the
+first executable statement (line 4), before `require_once ComposerDependencies.php`
+and any `vendor/autoload.php`. Individual responders lazy-load vendor with their
+own file-exists checks — the top level must not register Composer's autoloader.
+
+All three fixes are required together; fixing only one leaves the activation
+fatal intact.
+
+**4. Pass security-area STRING to `add_rapp_function()` / `add_lapp_function()` (verified 2026-12).**
+`add_rapp_function($level, $label, $link, $access, $category)` stores `$access`
+in `app_function->access`. When rendering the menu, `can_access_page()` calls
+`can_access()` (`includes/current_user.inc:192`) which does
+`$code = $security_areas[$sec_area][0]`. `$security_areas` is keyed by **string
+names** like `'SA_AMORTIZATION_VIEW'` (set by `add_access_extensions()` at
+`includes/access_levels.inc:305-317`), **not** by integer values. Passing the
+compile-time integer constant `SA_AMORTIZATION_VIEW` (= 51713) causes
+`$security_areas[51713]` to be null → `$code` is falsy → `can_access()` always
+returns false → menu item greyed out regardless of role grants.
+
+**Always pass a quoted string:**
+`$app->add_rapp_function(3, _("Loans"), $base . '?view=loans', 'SA_AMORTIZATION_VIEW', MENU_GL);`
+
+**Never pass an integer constant:**
+`$app->add_rapp_function(3, _("Loans"), $base . '?view=loans', SA_AMORTIZATION_VIEW, MENU_GL);  // WRONG — always denied`
+
+This affected 10 modules (39 call sites): ksf_FA_Marketing, ksf_FA_MeetingBooking,
+ksf_FA_ImportMarketplace, ksf_FA_Upc2Item, ksf_FA_OrgChart, ksf_FA_Documents,
+ksf_FA_Coupons, ksf_FA_SupportTickets, ksf_FA_SuggestedPurchaseOrder,
+ksf_FA_ImportStagingProcessing. Fixed in ksf_FA_Amortization and
+ksf_FA_Investments (both now pass quoted strings).
+
+## 8. Module Deployment — FA Container Bind Point
+
+### Module lifecycle
+
+1. **Develop** in `~/Documents/ksf_FA_<Module>/` (the dev tree).
+2. **Commit** and **push** to `origin/main`.
+3. **Deploy** by copying changed files to `~/Documents/ksf_Infrastructure/fa_modules/ksf_FA_<Module>/` (the bind point). FA mounts this directory live into the container at `/var/www/html/modules/ksf_FA_<Module>/`.
+4. **Restart** the FA container (or restart PHP-FPM inside it) so PHP-FPM clears its opcode cache and picks up new/changed files.
+
+### Composer dependencies — Packagist only
+
+`composer.json` **must not** use `path` repositories. All dependencies must be
+Packagist packages listed in `require`:
+
+```json
+"require": {
+    "ksfraser/ksf-amortization": "^1.0",
+    "ksfraser/ksf-fa-common": "^1.0",
+    "ksfraser/html": "^1.0",
+    "ksfraser/exceptions": "^1.3"
+}
+```
+
+Remove any `"repositories": [{ "type": "path", ... }]` blocks. Path repos create
+symlinks in `vendor/` that break when the bind point is mounted into the container.
+
+### Deploy checklist
+
+- [ ] `composer.json` — no `path` repositories, Packagist package names only
+- [ ] `hooks.php` — `SS_<MODULE>` defined first (line 4), before any `require_once` or autoloader
+- [ ] `hooks.php` — `add_rapp_function()`/`add_lapp_function()` 4th arg is a **string** (`'SA_<MODULE>_VIEW'`), not an integer constant
+- [ ] `hooks.php` — `ComposerDependencies::ensure()` uses lowercase `ksfraser\...` namespace, matches `composer.json` PSR-4
+- [ ] `index.php` — Composer autoloader loaded **before** `new FrontController(...)`, since `hooks.php` (which registers the autoloader) loads inside `session.inc` after class instantiation
+- [ ] `vendor/` — present in bind point (composer install run on host, not in container)
+- [ ] `_init/config` — gzip-compressed, `Version: 2.4.X` with major.minor >= FA version (2.4)
+- [ ] Container restarted after deploy (bind mounts are live but PHP-FPM opcache is not)
+
+### Version tagging
+
+Tag releases with SemVer:
+
+```bash
+git tag -a v1.1.8 -m "ksf_FA_Amortization v1.1.8"
+git push origin v1.1.8
+```
+
+Then deploy: copy changed files to bind point, restart container.
+
+### Verification — verify the instance did not break
+
+After any deploy, verify a native FA page still loads (not just the new module):
+
+```bash
+curl -s -o /dev/null -w "%{http_code}" http://192.168.1.88:8090/index.php
+```
+
+Expect `200`. If it returns `500` or redirects unexpectedly, the deploy broke core FA — roll back immediately.
+
+Then verify the module page:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}" -c /tmp/fa_cookies.txt -b /tmp/fa_cookies.txt -d "user_name_entry_field=admin&password=admin&company_login_name=ksf_fa&SubmitUser=Login" http://192.168.1.88:8090/
+curl -s -o /dev/null -w "%{http_code}" -c /tmp/fa_cookies.txt -b /tmp/fa_cookies.txt "http://192.168.1.88:8090/modules/ksf_FA_Amortization/index.php?view=loans"
+```
+
+Expect `200` on both. `500` means a PHP fatal (usually missing vendor autoloader or missing ComposerDependencies namespace match).
 
 ## 8. FA module naming / security constants
 
@@ -351,13 +510,13 @@ section_code = ($scode++ << 8) | $extcode;   // per extension, per section
 area_code    = ($acode++ << 8) | $extcode;   // per extension, per area
 ```
 
-So `define('SS_CRM', 114 << 8)` (= 29184) and its areas `SS_CRM | 1 … | 20` are
+So `define('SS_KSF_CRM', 114 << 8)` (= 29184) and its areas `SS_KSF_CRM | 1 … | 20` are
 purely a **declaration order**. At runtime on the ksfii_app pod those became
 section **1205248** and areas **1205348…1205367** in `0_security_roles.areas`
 (`$extid` 18, the CRM's index in the extension registry).
 
 Rules:
-- The **`SA_*` string is the only stable contract.** Never reason about, store,
+- The **`SA_KSF_*` string is the only stable contract.** Never reason about, store,
   log, or compare the integer `SS_*|N`; look up `$security_areas['SA_X'][0]`
   at runtime.
 - **Call `add_access_extensions()` before any `can_access()` /
@@ -988,6 +1147,86 @@ hook dispatcher is loaded, **not** that `ksf_FA_RBAC` is active. Don't copy it.
 `ksf_FA_Square/pages/export.php:92` is the only working runtime precedent
 (`isset($Hooks[$pkg])` then `hook_invoke($pkg, 'getModuleConstants', ...)`).
 
+### `_init/config` Manifest — Mandatory (verified 2026-12)
+
+Every ksf FA module **must** ship a `_init/config` manifest that FA's
+`get_control_file()` (`includes/packages.inc:164`) can read via `gzopen()`.
+Without it, `local_extension()` (`admin/inst_module.php:37-43`) stores
+version `'-'`, and `check_src_ext_version()` (`includes/packages.inc:733`)
+always rejects `'-'` — producing:
+
+> Package 'X' with version '-' is incompatible with current application version
+> '2.4.3' and cannot be activated.
+
+**Format** (plain text, gzip-readable — write with `gzip -c` or just plain ASCII;
+`gzopen()` handles both):
+
+```
+Package: ksf_FA_<Module>
+Name: ksf_FA_<Module>
+Description: KSF FrontAccounting Module
+Author: Kevin Fraser <kevin@ksfraser.com>
+Maintenance: Kevin Fraser <kevin@ksfraser.com>
+Homepage: http://ksfraser.com
+Type: extension
+InstallPath: modules/ksf_FA_<Module>
+Filename: ksf_FA_<Module>
+Version: 2.4.0
+FA-Version: 2.4
+PHP-Version: 7.3
+```
+
+**Version rule:** `check_src_ext_version()` compares major.minor
+(`compat_levels = 2`) against the FA app version. For FA 2.4.3, the module
+`Version` must have major ≥ 2 and minor ≥ 4 (e.g. `2.4.0`). A `Version` of
+`1.0.0` fails (`1 < 2`). A `Version` of `-` always fails.
+
+**Unit test requirement:** Every module **must** have a `tests/Unit/InitConfigTest.php`
+that verifies:
+1. `_init/config` exists,
+2. It parses (via `gzopen()` or `fopen()` fallback) and has a `Version` key,
+3. The version is not `'-'` and passes `check_src_ext_version()` against the
+   current FA app version (`2.4.3`).
+
+This mirrors `ksf_FA_HRM_TimeTrackingPayrollIntegration/tests/Unit/InitConfigTest.php`
+and `ksf_formbuilder/tests/Unit/InitConfigTest.php`.
+
+**Cached copy:** FA also caches the version in `company/<n>/installed_extensions.php`.
+After creating/editing `_init/config`, update the cached `version` there too
+(or delete+re-add the module via Install/Activate) — FA does not re-read
+`_init/config` for already-cached entries. Bind mounts are live; no container
+restart is required.
+
+### Activate extension return codes and error surfacing (verified 2026-12)
+
+`activate_extension($company, $check_only)` return values are honoured by
+`admin/inst_module.php:206-236`:
+
+| Return value | Meaning | FA behaviour |
+|---|---|---|
+| `true` | Activation succeeded | `active` flag flipped, `write_extensions()` runs |
+| `false` | Activation failed | Warning displayed, `active` flag **not** flipped, `write_extensions()` still runs for other rows |
+| `null` | No change / not applicable | Treated as success, `active` flag not modified |
+
+**How to surface errors:** From `activate_extension($company, false)`:
+- Call `display_warning(_('...'))` with a user-facing message
+- `return false`
+- The warning renders on the activation screen; the summary line reads
+  "Status change for some extensions failed."
+
+**Never** call `end_page(); exit;` or `trigger_error(E_USER_ERROR)` from
+`activate_extension()` — that aborts the whole request with a blank page
+instead of rendering the activation screen with the warning. If SQL/schema
+work fails, use `display_warning()` + `return false` so the admin sees the
+error on the extensions page.
+
+**Idempotent SQL:** One SQL file per table (`0_<table>.sql`), gated by table
+name in `update_databases()`. `db_import()` skips files whose gate table
+already exists, so partially-installed databases can complete remaining
+tables on re-activation. Never use bare `ALTER TABLE ... ADD COLUMN`
+without `IF NOT EXISTS` column-existence checks — a duplicate column error
+kills activation with no visible message.
+
 ### Event-Driven Architecture
 
 **Every CRUD action that affects cross-module state MUST emit an event.** See
@@ -1281,6 +1520,374 @@ mistake, fixed in `4db5a07`) documents a table that never existed.
 revision of this doc referenced it. The real helpers are `db_import()` (one
 filename) and `check_table()`.
 
+### 12.2 Native FA data access — the shared contact resolver (owner decision, 2026-10)
+
+**The rule.** A module must use FA core's own data through FA core's own
+functions rather than re-implementing the storage:
+
+> Use NATIVE FA FUNCTION CALLS to access native FA data.
+
+Not raw SQL against FA core tables. A hand-written `SELECT ... FROM 0_crm_persons`
+re-implements FA's storage: it breaks when FA changes the schema, it bypasses
+FA's company-prefix handling, and it silently produces different answers from
+the function the platform actually ships. This applies to every FA core table —
+`0_crm_persons`, `0_crm_contacts`, `0_crm_categories`, `0_debtors_master`,
+`0_stock_master`, `0_users` … A module that needs FA's data calls FA's
+function; a module that needs its *own* data owns a table (see the naming rule
+below).
+
+**The concrete case: CRM contacts.** CRM is to use NATIVE FA tables/data where
+possible, so our own `0_ksf_crm_contacts` table was **DEPRECATED**. FA's own
+`0_crm_persons` (the person) and `0_crm_contacts` (the relation between a
+person and an entity, in a category) are the contact store. Therefore:
+
+- `0_ksf_crm_contacts` is **deprecated**. Do not use it, do not read it, do not
+  write it, do not migrate data into it, and do not re-create it.
+- Do not introduce a replacement of our own either (`0_ksf_crm_contact_*`).
+  There is one contact registry: FA's.
+- "Obviously not everything was updated" — the CRM's own
+  `src/FrontAccounting/CRM/Repository/ContactsRepository.php` still reads
+  `0_ksf_crm_contacts`, and other modules reach for a contact table directly.
+  That is drift to be fixed module by module; it is **not** a reason to keep
+  using the deprecated table.
+- Live counterexample of the rule being broken: one module addresses
+  `0_fa_crm_contacts` — that table has never existed (FA's table is
+  `0_crm_contacts`, no `fa_` segment). Same class of bug, one segment apart.
+
+**The native functions to prefer (verified against FA 2.4.3 source,
+`includes/db/crm_contacts_db.inc` and `sales/includes/db/customers_db.inc`).**
+
+| Function | Signature / purpose |
+|---|---|
+| `get_crm_person($id)` | One person row (`crm_persons`) **plus** `['contacts' => …]`, the person's contact-category ids. |
+| `get_crm_persons($type = null, $action = null, $entity = null, $person = null, $unique = false)` | The relation query: `crm_persons ⋈ crm_contacts ⋈ crm_categories`. This is the native way to get *an entity's contacts* — e.g. `get_crm_persons('customer', null, $debtor_no)`. `$unique = true` groups by person. Falls back to the `'general'` action when a filtered query returns nothing. |
+| `get_crm_contact($id)` | One contact row: `type`, `action`, `person_id`, the person's fields, and the contact's own `id`. |
+| `get_person_contacts($id)` | The person's contact **category** ids (`crm_categories.id`) — **not** contact row ids. A common misreading; the ids are category ids. |
+| `add_crm_contact($type, $action, $entity_id, $person_id)` | Create a contact relation. |
+| `add_crm_person($ref, $name, $name2, $address, $phone, $phone2, $fax, $email, $lang, $notes, $cat_ids = null, $entity = null)` | Create a person (optionally with contact categories). Returns the new id. |
+| `update_crm_person($id, $ref, $name, $name2, $address, $phone, $phone2, $fax, $email, $lang, $notes, $cat_ids, $entity = null, $type = null)` | Update a person and their contacts. |
+| `update_person_contacts($id, $cat_ids, $entity_id = null, $type = null)` | Replace a person's contact categories. |
+| `delete_crm_contact($id)` | Delete one contact relation. |
+| `delete_crm_contacts($person_id = null, $type = null, $entity_id = null, $action = null)` | Delete selected contact relations. |
+| `delete_crm_person($person, $with_contacts = false)` | Delete a person (and optionally their contacts). |
+| `delete_entity_contacts($class, $entity)` | Delete every contact of an entity, and clean up persons left with no contacts. |
+| `get_customer($customer_id)` | The debtor record (`debtors_master`) for a customer id. |
+| `get_customer_name($customer_id)` | The customer's name. |
+| `get_customer_contacts($customer_id, $action = null)` | The customer's contacts, as person rows. Customer-specific wrapper over `get_crm_persons('customer', …)`; also normalises the demo `lang = 'C'` value to `''`. |
+| `get_customer_details($customer_id, $to = null, $all = true)` | The customer record with balances. |
+
+Also available in the same file for the category registry:
+`add_crm_category`, `update_crm_category`, `delete_crm_category`,
+`get_crm_categories`, `get_crm_category`, `get_crm_category_name`,
+`is_crm_category_used`.
+
+**Note on loading them.** `includes/db/crm_contacts_db.inc` and
+`sales/includes/db/customers_db.inc` are **not** auto-loaded by
+`includes/main.inc`. A module that calls these functions must
+`include_once` the file itself (both are pure function-definition files, so a
+guarded `include_once` is safe).
+
+**The shared seam: a module must go through the contact resolver.** Any module
+that needs a contact must call the **shared contact resolver** in
+`ksf_FA_Common` — it must not query a contact table itself:
+
+- Contract: `ksfraser\FrontAccounting\Common\ContactResolver\Contract\ContactResolverInterface`
+- FA implementation: `ksfraser\FrontAccounting\Common\ContactResolver\FaContactResolver`
+  (calls the native functions above; no SQL against FA core tables)
+- Front door (hook dispatch + fallback):
+  `ksfraser\FrontAccounting\Common\ContactResolver\ContactResolver`
+- Non-FA implementations (WordPress, Nextcloud, standalone): implement the same
+  contract and inject it, or answer the `ksf_contact_resolve` hook.
+
+Lookups the contract covers: person by id, person(s) by email, a debtor's
+(customer's) contacts, an entity's contacts, a contact row by id, a person's
+contact-category ids, and a name/email search.
+
+**A shared seam must never be gated on another module's activation.** The
+resolver lives in `ksf_FA_Common`, a Composer package that is always
+loadable — it is **not** "unavailable because `ksf_FA_CRM` is not activated".
+When FA's CRM tables or functions are absent, the resolver returns "no
+contact" (empty list / null); it never fatals, and it never asks whether
+another module is active. The same rule applies to the hook: a listener's
+absence is a normal state, not an error.
+
+**The table-naming consequence.** Our own tables are `0_ksf_<module>_<noun>`;
+`0_fa_*` is reserved for FA core (see the naming rule in §12 above). The
+contact registry is FA core's, so it keeps FA core's names — `0_crm_persons`,
+`0_crm_contacts`, `0_crm_categories` — and no module may claim a `0_ksf_*`
+counterpart for it. Our naming rule applies to tables we own, not to tables
+FA owns.
+
+### 12.2.1 FA core upgrade — CRM contact table preservation
+
+**FA core's own upgrade drops and recreates `0_crm_persons` and
+`0_crm_contacts`.** `sql/alter2.3.sql` (`DROP TABLE IF EXISTS 0_crm_persons`,
+`DROP TABLE IF EXISTS 0_crm_contacts`, then `CREATE` + `INSERT ... SELECT` from
+`0_debtors_master` / `0_cust_branch` / `0_suppliers`) replaces the tables
+entirely. Any `0_crm_persons` / `0_crm_contacts` rows not derivable from those
+three core tables are **lost**. This is a destructive, non-reversible data
+transformation — not merely additive schema change.
+
+**Do not rely on manual pre-upgrade backups.** Users will not remember to dump
+`0_crm_persons` / `0_crm_contacts` before clicking upgrade. Instead:
+
+1. **Shadow tables** — the module creates `0_ksf_crm_persons_shadow` and
+   `0_ksf_crm_contacts_shadow` as part of its `activate_extension()` →
+   `update_databases()` install map. Same schema as the core tables plus a
+   `source_module` column and `synced_at` timestamp.
+2. **Write-through** — whenever module code writes custom rows to the native
+   `0_crm_persons` / `0_crm_contacts` (via `add_crm_person()` /
+   `add_crm_contact()` or equivalent), it writes the same row to the shadow
+   table. Standard customer/supplier persons written by FA core itself are
+   repopulated by the core upgrade SQL and do not need shadowing.
+3. **Post-upgrade restore** — an `fa_patch` subclass runs in `install()`
+   (after core SQL) and re-inserts any shadow rows missing from core, matched
+   on natural key (`user_id` for persons; `user_id` + `type` + `action` +
+   `entity_id` for contacts) — **not** on `id`, since ids are reassigned on
+   rebuild.
+
+**The `fa_patch` glob path.** FA core's `get_installers()`
+(`admin/includes/fa_patch.class.inc`) glob-scans `<FA>/sql/alterX.X.php` for
+`fa_patch` subclasses and runs them in version order during a database upgrade.
+A module can drop its own `alter_*.php` into FA core's `sql/` directory to
+participate in the upgrade — no core patching needed. Module `sql/` directories
+are **not** auto-discovered through this mechanism; module upgrade SQL is driven
+explicitly from `activate_extension()` → `update_databases()` → `db_import()`.
+
+**Version numbering.** `inst_upgrade.php:37` looks up **exactly one** patch:
+`$installers[$site_status[$comp]['version']]`. One click = one patch; version
+advances to `$install->version`. Patches do **not** auto-chain through
+intermediate versions. A single patch should span `$previous` (current
+`version_id`) to `$version` (target). Do **not** use symlinks —
+`get_installers()` reads `$install->previous` as a PHP property, not a
+filename. Do **not** use a version like `2.4.99` — `post_install()` writes it
+to `0_sys_prefs.version_id` and that is wrong.
+
+**See `ksf_FA_NativeResponder/src/FrontAccounting/NativeResponder/Native/FaPersonNative.php` and
+`FaContactNative.php` for the shadow write-through logic, and
+`ksf_FA_NativeResponder/cron/person_shadow_check.php` and
+`contact_shadow_check.php` for the nightly drift-check/restore scripts.**
+
+**See `ksf_FA_NativeResponder/sql/` for shadow table DDL.** (Shadow tables are
+created via `activate_extension()` → `update_databases()` → `db_import()`, not
+via `fa_patch` upgrade scripts — the shadow is module-owned, not core-owned.)
+
+### 12.2.2 Module ownership of native contact/person tables (owner decision, 2026-11)
+
+**One module owns each native FA contact/person table.** This prevents the
+scatter that caused data loss during FA core upgrades (multiple modules writing
+to the same core table, no single point of truth for shadow write-through).
+All native table access goes through `ksf_FA_NativeResponder`, not through
+individual module hooks.
+
+| Module | Owns | Native functions | Shadow table | Hook verbs |
+|---|---|---|---|---|
+| `ksf_FA_NativeResponder` | `0_crm_persons` | `add_crm_person`, `update_crm_person`, `delete_crm_person`, `get_crm_person` | `0_ksf_crm_persons_shadow` | `FETCH_PERSON`, `SEARCH_PERSON`, `CREATE_PERSON`, `UPDATE_PERSON`, `DELETE_PERSON` |
+| `ksf_FA_NativeResponder` | `0_crm_contacts` | `add_crm_contact`, `delete_crm_contact`, `get_crm_contact` | `0_ksf_crm_contacts_shadow` | `FETCH_CONTACT`, `SEARCH_CONTACT`, `CREATE_CONTACT`, `UPDATE_CONTACT`, `DELETE_CONTACT` |
+| `ksf_FA_NativeResponder` | `0_debtors_master` | `add_customer`, `update_customer`, `delete_customer`, `get_customer`, `get_customer_by_ref`, `is_new_customer`, `get_customer_name` | (not shadowed) | `FETCH_CUSTOMER`, `SEARCH_CUSTOMER`, `CREATE_CUSTOMER`, `UPDATE_CUSTOMER`, `EXISTS_CUSTOMER`, `DELETE_CUSTOMER` |
+
+**Rules:**
+- **No raw SQL against `0_crm_persons`, `0_crm_contacts`, or `0_debtors_master`** from any module.
+  All writes go through `ksf_FA_NativeResponder` hook responders using the
+  `FETCH_*`/`SEARCH_*`/`CREATE_*`/`UPDATE_*`/`DELETE_*` verb family with
+  DTOs from `ksfraser/fa-classes` (`DebtorMaster`, `CrmPerson`, `CrmContact`) and
+  the `ResponseEnvelope` pattern (ADR-005).
+- **Write-through to shadow.** Every write to `0_crm_persons` or `0_crm_contacts` also mirrors to
+  the corresponding shadow table in the same transaction inside the `Native`
+  layer (`FaPersonNative`/`FaContactNative`). This enables post-upgrade restore
+  without manual pre-backup. Debtors are not shadowed — FA core does not
+  `DROP 0_debtors_master` during upgrades.
+- **Read-through shadow sync.** Every read (`FETCH_PERSON`, `FETCH_CONTACT`)
+  also mirrors the row into the shadow table via `INSERT IGNORE`, so
+  native-created persons/contacts are captured on first access.
+- **ksf_FA_CRM_Contact** wraps/extends `ksf_FA_NativeResponder` with
+  CRM-specific extra fields in its own `0_ksf_crm_contact_extra` table keyed
+  on `crm_persons.id`. It does not write to native tables directly.
+- **ksf_FA_HRM_Employee** uses `ksf_FA_NativeResponder` `FETCH_PERSON`/`FETCH_CONTACT`
+  to resolve the underlying person/contact record, then stores HRM-specific
+  fields in its own `0_ksf_hrm_employee` table keyed by `person_id`.
+- **ksf_FA_Customer** abstains from debtor/customer verbs. Its hook responders
+  throw `E_USER_DEPRECATED` errors directing callers to
+  `ksf_FA_NativeResponder`. `ksf_FA_NativeResponder` is the authoritative owner
+  of `FETCH_CUSTOMER`/`SEARCH_CUSTOMER`/`CREATE_CUSTOMER`/`UPDATE_CUSTOMER`/`EXISTS_CUSTOMER`/`DELETE_CUSTOMER`.
+- **ksf_FA_User** stub module — users are persons (`crm_persons`). It delegates
+  all native table access to `ksf_FA_NativeResponder` via `FETCH_USER`/
+  `UPDATE_USER`/`DELETE_USER` verbs. User-specific fields live in
+  `0_ksf_user_extension` keyed on `crm_persons.id`. It does not write to
+  native tables directly.
+- **ksf_FA_Lead** stub module — leads are persons (`crm_persons`). It delegates
+  all native table access to `ksf_FA_NativeResponder`. Lead-specific fields
+  live in `0_ksf_crm_leads` keyed on `crm_persons.id`.
+
+**ksf_FA_Common deprecation.** The read resolvers in
+`ksf_FA_Common/src/ContactResolver/` (`ContactResolver`, `FaContactResolver`,
+`FaPersonResolver`) remain for backward compatibility but are deprecated.
+New code must use `ksf_FA_NativeResponder` `FETCH_PERSON`/`FETCH_CONTACT`
+instead. The ksf_FA_Common resolvers will emit migration `trigger_error()`
+notices directing callers to `ksf_FA_NativeResponder`.
+
+**ksf_FA_Person / ksf_FA_Contact removed.** These modules previously duplicated
+`ksf_FA_NativeResponder` with parallel hook verbs (`get_person`/`set_person` /
+`get_contact`/`set_contact`) and separate shadow-table logic. They are removed;
+all contact/person native access goes through `ksf_FA_NativeResponder`.
+
+**Read-through shadow sync (keep shadows current without manual backup).**
+Every read of a native person or contact also mirrors it into the shadow table
+via `INSERT IGNORE ... SELECT ... FROM <native_table> WHERE id = ?`. This means:
+
+- `FETCH_PERSON` calls `FaPersonNative::mirrorToShadow()` — debtors/suppliers
+  created by native FA are captured on first read.
+- `FETCH_CONTACT` calls `FaContactNative::mirrorToShadow()` — contact relations
+  created by native FA are captured on first read.
+
+This is an eventually-consistent pattern: any person/contact ever read through
+the NativeResponder will be in shadow after the upgrade. Rows never read will
+still be missing — hence the nightly cron.
+
+**Nightly cron (drift detection and auto-heal).**
+`ksf_FA_NativeResponder` ships cron scripts that find native rows missing from
+shadow and optionally auto-sync them:
+
+- `ksf_FA_NativeResponder/cron/person_shadow_check.php [--fix]`
+- `ksf_FA_NativeResponder/cron/contact_shadow_check.php [--fix]`
+
+Run nightly from inside the FA container context (FA includes available).
+Without `--fix`, it reports mismatches only. With `--fix`, it syncs each
+missing row into shadow. This guarantees that even persons/contacts never
+read through the module are captured before the next FA core upgrade.
+
+**Debtor + user + employee (shared person).**
+One physical person can be a debtor (native), a user (custom), and an employee
+(custom) simultaneously. The shadow matches on `user_id` (natural key), not on
+`id` (reassigned on rebuild). During restore:
+1. Persons: insert shadow rows where `NOT EXISTS (user_id = shadow.user_id)` —
+   core-managed debtors already exist in core, so they're skipped; only custom
+   persons not rebuilt by core are inserted.
+2. Contacts: join shadow `user_id` → core person → insert missing contact
+   relations matched on `person_id + type + action + entity_id`.
+
+The debtor's contact relation (rebuilt by core) is skipped; only the
+user/employee contact relations (not derivable from core tables) are restored.
+
+### 12.2.3 Debtor/Customer module ownership (owner decision, 2026-11)
+
+**`ksf_FA_NativeResponder` is the sole owner of native FA debtor/customer table
+access** (`0_debtors_master`). It wraps FA's native debtor functions and exposes
+them via FA hook responders. `ksf_FA_Customer` still exists but its hook
+responders throw deprecation errors directing callers to NativeResponder.
+
+| Hook verb | Native function | Operation |
+|---|---|---|
+| `FETCH_CUSTOMER` | `get_customer()`, `get_customer_by_ref()` | Read debtor by id, reference, or email |
+| `SEARCH_CUSTOMER` | SQL against `0_debtors_master` | Search debtors |
+| `CREATE_CUSTOMER` | `add_customer()` | Create debtor + branch + default contact |
+| `UPDATE_CUSTOMER` | `update_customer()` | Update debtor fields |
+| `EXISTS_CUSTOMER` | `get_customer()` | Check debtor existence by id |
+| `DELETE_CUSTOMER` | `delete_customer()` | Delete debtor (with contact cleanup) |
+
+**`ksf_FA_Customer` abstains.** Its hook responders throw
+`E_USER_DEPRECATED` errors directing callers to
+`ksf_FA_NativeResponder`. `ksf_FA_CRM_Customer` (future) may answer
+`hook_invoke_first()` to take over from NativeResponder once it is working.
+
+**No separate `ksf_FA_Debtor` module.** The debtor/customer table is managed by
+`ksf_FA_NativeResponder` alone. A separate debtor module would create conflicting
+ownership claims and duplicate hook responders.
+
+### 12.3 Entity Type Registry — RELATED_ENTITY_TYPES hook
+
+**The entity registry** (`ksfraser\FrontAccounting\Common\Repository\EntityRegistry`)
+is the base, cross-module definition of the entity types a record can be related
+to. Each entry names the table, primary key, label column, picker flag, and
+link roles — enough for a resolver to look a record up by id.
+
+**Ownership.** FA-native (platform) types are defined in
+`Common\EntityRegistry::buildRegistry()` with bare keys — these belong to FA
+core itself, not to any KSF module. Every other type belongs to its owning
+module: CRM owns `opportunity`, Calendar owns `meeting`/`event`/`calendar`,
+Project Management owns `project`/`task`, etc. Notes is a consumer, not an
+owner — it is just one place where records can be *related to* those types.
+
+**Type-key namespacing.** A type key relates to its owning module:
+`crm_opportunity`, `calendar_meeting`, `pm_project`, etc. A module must not
+register a type it does not own — Calendar must not register `invoice`, Invoice
+must not register `meeting`. FA core types use bare keys (`customer`,
+`supplier`, `item`, `invoice`, `contact`, `sales_order`, `purchase_order`);
+module-owned types use namespaced keys (`crm_*`, `calendar_*`, `pm_*`,
+etc.).
+
+**Module registration.** A module that owns entity types extends
+`Common\EntityRegistry`, overrides `buildRegistry()` to add its types (via
+`parent::buildRegistry()` + its own entries), and optionally answers the
+`RELATED_ENTITY_TYPES` hook to contribute types at runtime. The hook is fired
+inside `Common\EntityRegistry::buildRegistry()` after the base types are built,
+so module-contributed types merge in on every `buildRegistry()`/`all()`/`get()`
+call.
+
+**Transition strategy.** `ksf_FA_Notes\EntityRegistry` keeps bare-key stopgap
+definitions for types not yet owned by a dedicated module
+(`meeting`, `opportunity`, `contract`, `project`, `task`, `calendar`,
+`attachment`). These stopgaps are removed as each owning module comes online
+and registers its own namespaced key via `RELATED_ENTITY_TYPES`. Existing link
+rows in `0_ksf_Notes_link` and `0_ksf_RelatedTo` that use bare keys continue
+to resolve because `Common\EntityRegistry` still defines them.
+
+**Link roles.** Each module declares its own link roles via `linkRoles()` on its
+registry extension. `Common\EntityRegistry` provides `defaultLinkRoles()`
+(`['reference' => 'Reference']`) as the fallback.
+
+**Types currently in the registry:**
+
+| Type key | Namespaced key | Table | PK | Label | Owner | Picker |
+|---|---|---|---|---|---|---|
+| customer | — | debtors_master | debtor_no | name | FA core | yes |
+| supplier | — | suppliers | supplier_id | supplier_name | FA core | yes |
+| item | — | stock_master | stock_id | stock_id | FA core | yes |
+| sales_order | — | sales_orders | order_no | order_no | FA core | no |
+| purchase_order | — | purch_orders | order_no | reference | FA core | no |
+| invoice | — | debtor_trans | trans_no | trans_no | FA core | no |
+| contact | — | crm_persons | id | name | FA core / CRM | yes |
+| — | crm_opportunity | crm_opportunities | id | name | CRM | yes |
+| — | calendar_meeting | crm_meetings | id | name | Calendar | yes |
+| — | calendar_calendar | crm_calendar | id | title | Calendar | yes |
+| — | pm_project | projects | project_id | name | PM | yes |
+| — | pm_task | project_tasks | id | name | PM | yes |
+| contract | — | ksf_contract | id | name | Notes (stopgap) | no |
+| attachment | — | attachments | id | name | Notes (stopgap) | yes |
+
+**Notes stopgaps (bare keys, to be removed when owning module registers):**
+- `meeting` → will become `calendar_meeting` when Calendar registers it
+- `opportunity` → will become `crm_opportunity` when CRM registers it
+- `project` → will become `pm_project` when Project Management registers it
+- `task` → will become `pm_task` when Project Management registers it
+- `calendar` → will become `calendar_calendar` when Calendar registers it
+
+**Hook name:** `RELATED_ENTITY_TYPES` (renamed from `NOTES_ENTITY_TYPES` — the
+old name was a misnomer; Notes was merely the first module enhanced, but the
+types are all for RelatedTo lookups). Listeners receive
+`['types' => &]` by reference and may add/replace entries.
+
+**Resolved display DTOs.** Persistence (`RelatedRecordDto`) and display
+(`ResolvedRelatedRecordDto`) are separate concerns. The base class lives in
+`ksfraser\RelatedTo\DTO\ResolvedRelatedRecordDto` and wraps a `RelatedRecordDto`
+with `fields[]`, overridable `labels[]`, and `url`. Each module that owns a
+related record type subclasses it (e.g. `ContactResolvedDto`,
+`InvoiceResolvedDto`, `CustomerResolvedDto`) and provides its own
+`toString()`/`toHtml()`. The renderer calls `toHtml()`/`toHtmlA()`/`toTd()` —
+it never runs raw SQL. Contact display (First + Last name, optional index)
+defaults through `ksf_FA_Common`'s `ContactResolver` (hook-first via
+`ksf_contact_resolve`); CRM or a future `ksf_FA_Contact` overrides by
+registering a listener.
+
+**`RELATED_TO_FIELDS` hook.** Broadcast hook answered by the owning module of a
+related record type. Payload:
+`['module' => <consumer>, 'type' => <rhs type key>, 'fields' => &[]]`.
+`fields` maps a DTO field name to its human display label, e.g.
+`['invoiceNo' => 'Invoice No', 'reference' => 'Reference']`. RelatedTo itself
+owns no record type and contributes no fields; each owning module answers with
+its own. Consumers may override labels before calling `render()`/`toHtml()`.
+Implemented in `ksf_FA_RelatedTo/hooks.php`.
+
 ## 13. RBAC Architecture (ksf_FA_RBAC)
 
 ### Design Document
@@ -1359,3 +1966,20 @@ splits, trait inventory), see the shared ecosystem docs — `MODULE_DIRECTORY.md
 `PACKAGIST.md`, `APP_TAB_ARCHITECTURE.md` — hardlinked into each repo per
 `AGENTS_APPENDIX.md` §Architecture-doc hardlinks. Keep ecosystem *facts* there,
 not here.
+
+## 15. Issue tracker (Mantis) — reference
+
+Legacy ideas/requirements/bugs are archived in MantisBT (for **reference only**,
+not as the active backlog):
+
+- **URL:** https://fhsws002.ksfraser.com/infra/software-devel/mantis/ (LAN: `192.168.1.66`).
+  Login required; credentials live in `AGENTS.local.md` (not committed).
+- **Master cross-reference:** `~/Documents/MANTIS_XREF.md` — maps every Mantis
+  item to its owning module/package repo (curated, per-item).
+- **Per-repo import log:** modules with imported items keep
+  `ProjectDcs/MANTIS-IMPORT.md`; each entry carries a `Source: mantis #NNNNNNN`
+  link. These are historical context — verify against current code, mint formal
+  `BR-/FR-/UT-` docs when promoted, and record supersession.
+- **Direction of flow:** new work is tracked in the owning repo, not Mantis.
+  When importing, the repo doc records `Source: mantis #N`, and a bugnote is
+  added to the Mantis issue recording the destination path.
