@@ -100,7 +100,7 @@ final class SimpleTable
             $extra = ' onclick="return confirm(\'' . str_replace("'", "\\'", (string) $action['confirm']) . '\');"';
         }
 
-        return '<button class="ajaxsubmit" type="submit" formnovalidate name="' . $name
+        return '<button class="inputsubmit" type="submit" formnovalidate name="' . $name
             . '" id="' . $name . '" value="' . $value . '"' . $extra
             . '><span>' . $label . '</span></button> ';
     }
