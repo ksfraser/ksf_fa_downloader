@@ -116,9 +116,12 @@ class ModuleDownloader
         try {
             $this->extractInto($target, $module, $refType, $refValue, $tmpDir, $finalDir, $transportMode);
 
+            error_log("[ksf_fa_downloader] extractInto done. finalDir=" . $finalDir . " is_dir=" . (is_dir($finalDir) ? 'yes' : 'no') . " tmpDir=" . $tmpDir . " tmp_exists=" . (is_dir($tmpDir) ? 'yes' : 'no'));
+
             // Defensive: ensure $finalDir exists even if extractInto() didn't
             // create it (e.g. stale/cached code on the container).
             if (!is_dir($finalDir)) {
+                error_log("[ksf_fa_downloader] finalDir missing, creating: " . $finalDir);
                 mkdir($finalDir, 0775, true);
             }
 
@@ -196,7 +199,10 @@ class ModuleDownloader
         string $finalDir,
         string $transportMode
     ): void {
+        error_log("[ksf_fa_downloader] extractInto: module=" . $module->getName() . " source_type=" . $target->getSourceType() . " source_url=" . $module->getSourceUrl() . " transportMode=" . $transportMode . " finalDir=" . $finalDir);
+
         if ($transportMode === 'shallow' || $transportMode === 'full') {
+            error_log("[ksf_fa_downloader] extractInto: using cloneInto with transportMode=" . $transportMode);
             $this->cloneInto($module, $refType, $refValue, $tmpDir, $finalDir, $transportMode);
 
             return;
@@ -205,12 +211,16 @@ class ModuleDownloader
         $source = $this->sources->create($target);
         $zipUrl = $source->downloadUrl($module->getName(), $refType, $refValue);
 
+        error_log("[ksf_fa_downloader] extractInto: zipUrl=" . $zipUrl);
+
         if ($zipUrl !== '') {
+            error_log("[ksf_fa_downloader] extractInto: extracting zip to " . $finalDir);
             $this->extractZip($zipUrl, $module->getName(), $tmpDir, $finalDir);
 
             return;
         }
 
+        error_log("[ksf_fa_downloader] extractInto: no zip URL, falling back to shallow clone");
         $this->cloneInto($module, $refType, $refValue, $tmpDir, $finalDir, 'shallow');
     }
 

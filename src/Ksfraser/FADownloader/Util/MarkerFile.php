@@ -45,6 +45,8 @@ final class MarkerFile
      */
     public static function write(string $dir, array $meta): string
     {
+        error_log("[ksf_fa_downloader] MarkerFile::write: dir=" . $dir . " is_dir=" . (is_dir($dir) ? 'yes' : 'no'));
+
         if (!is_dir($dir)) {
             throw new DownloaderException('Marker target directory missing: ' . $dir);
         }
