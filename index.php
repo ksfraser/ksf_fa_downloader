@@ -36,8 +36,14 @@ use Ksfraser\FADownloader\UI\Messages;
 // Resolve FA webroot relative to this file (modules/ksf_fa_downloader -> modules -> webroot).
 // Must be a relative path (not absolute) because FA reuses $path_to_root both for PHP includes
 // and for HTML/CSS URL prefixes; an absolute path breaks CSS links.
+// Override with FA_PATH_TO_ROOT env var for non-standard directory depths
+// (e.g. public_html/accounting/modules -> ../../../).
 $page_security = 'SA_OPEN';
-$path_to_root = '../../';
+$path_to_root = getenv('FA_PATH_TO_ROOT');
+if (!is_string($path_to_root) || $path_to_root === '') {
+    $path_to_root = '../../';
+}
+$path_to_root = rtrim($path_to_root, '/') . '/';
 include_once($path_to_root . "/includes/session.inc");
 // UI helpers (hidden/end_form/etc.) are not part of session.inc; FA pages
 // include ui.inc explicitly after the session.
