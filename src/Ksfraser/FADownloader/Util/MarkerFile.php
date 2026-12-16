@@ -18,6 +18,9 @@ declare(strict_types=1);
 namespace Ksfraser\FADownloader\Util;
 
 use Ksfraser\FADownloader\Exception\DownloaderException;
+use Ksfraser\FADownloader\Util\Log;
+
+require_once __DIR__ . '/Log.php';
 
 final class MarkerFile
 {
@@ -45,7 +48,7 @@ final class MarkerFile
      */
     public static function write(string $dir, array $meta): string
     {
-        error_log("[ksf_fa_downloader] MarkerFile::write: dir=" . $dir . " is_dir=" . (is_dir($dir) ? 'yes' : 'no'));
+        ksf_fa_downloader_log('[ksf_fa_downloader] MarkerFile::write: dir=' . $dir . ' is_dir=' . (is_dir($dir) ? 'yes' : 'no'), ['source' => 'ksf_fa_downloader']);
 
         if (!is_dir($dir)) {
             throw new DownloaderException('Marker target directory missing: ' . $dir);

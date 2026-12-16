@@ -33,9 +33,12 @@ use Ksfraser\FADownloader\Model\SearchTarget;
 use Ksfraser\FADownloader\Repository\DownloadRepository;
 use Ksfraser\FADownloader\Source\SourceFactory;
 use Ksfraser\FADownloader\Util\Git;
+use Ksfraser\FADownloader\Util\Log;
 use Ksfraser\FADownloader\Util\MarkerFile;
 use Ksfraser\FADownloader\Util\ModuleName;
 use Ksfraser\FADownloader\Util\Refs;
+
+require_once __DIR__ . '/../Util/Log.php';
 
 class ModuleDownloader
 {
@@ -129,7 +132,7 @@ class ModuleDownloader
         try {
             $this->extractInto($target, $module, $refType, $refValue, $tmpDir, $finalDir, $transportMode);
 
-            error_log("[ksf_fa_downloader] extractInto done. finalDir=" . $finalDir . " is_dir=" . (is_dir($finalDir) ? 'yes' : 'no') . " tmpDir=" . $tmpDir . " tmp_exists=" . (is_dir($tmpDir) ? 'yes' : 'no'));
+            ksf_fa_downloader_log('[ksf_fa_downloader] extractInto done. finalDir=' . $finalDir . ' is_dir=' . (is_dir($finalDir) ? 'yes' : 'no') . ' tmpDir=' . $tmpDir . ' tmp_exists=' . (is_dir($tmpDir) ? 'yes' : 'no'), ['source' => 'ksf_fa_downloader']);
 
             MarkerFile::write($finalDir, [
                 'module_name' => $name,
@@ -205,10 +208,10 @@ class ModuleDownloader
         string $finalDir,
         string $transportMode
     ): void {
-        error_log("[ksf_fa_downloader] extractInto: module=" . $module->getName() . " source_type=" . $target->getSourceType() . " source_url=" . $module->getSourceUrl() . " transportMode=" . $transportMode . " finalDir=" . $finalDir);
+        ksf_fa_downloader_log('[ksf_fa_downloader] extractInto: module=' . $module->getName() . ' source_type=' . $target->getSourceType() . ' source_url=' . $module->getSourceUrl() . ' transportMode=' . $transportMode . ' finalDir=' . $finalDir, ['source' => 'ksf_fa_downloader']);
 
         if ($transportMode === 'shallow' || $transportMode === 'full') {
-            error_log("[ksf_fa_downloader] extractInto: using cloneInto with transportMode=" . $transportMode);
+            ksf_fa_downloader_log('[ksf_fa_downloader] extractInto: using cloneInto with transportMode=' . $transportMode, ['source' => 'ksf_fa_downloader']);
             $this->cloneInto($module, $refType, $refValue, $tmpDir, $finalDir, $transportMode);
 
             return;
@@ -217,16 +220,16 @@ class ModuleDownloader
         $source = $this->sources->create($target);
         $zipUrl = $source->downloadUrl($module->getName(), $refType, $refValue);
 
-        error_log("[ksf_fa_downloader] extractInto: zipUrl=" . $zipUrl);
+        ksf_fa_downloader_log('[ksf_fa_downloader] extractInto: zipUrl=' . $zipUrl, ['source' => 'ksf_fa_downloader']);
 
         if ($zipUrl !== '') {
-            error_log("[ksf_fa_downloader] extractInto: extracting zip to " . $finalDir);
+            ksf_fa_downloader_log('[ksf_fa_downloader] extractInto: extracting zip to ' . $finalDir, ['source' => 'ksf_fa_downloader']);
             $this->extractZip($zipUrl, $module->getName(), $tmpDir, $finalDir);
 
             return;
         }
 
-        error_log("[ksf_fa_downloader] extractInto: no zip URL, falling back to shallow clone");
+        ksf_fa_downloader_log('[ksf_fa_downloader] extractInto: no zip URL, falling back to shallow clone', ['source' => 'ksf_fa_downloader']);
         $this->cloneInto($module, $refType, $refValue, $tmpDir, $finalDir, 'shallow');
     }
 
