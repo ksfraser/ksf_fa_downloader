@@ -295,13 +295,15 @@ class TargetsView
      */
     private function urlLabel(string $sourceType): string
     {
-        if ($sourceType === 'github_user') {
-            return _('User (slug)');
-        }
-        if ($sourceType === 'github_search') {
-            return _('URL (unused)');
+        static $labels = null;
+        if ($labels === null) {
+            $labels = [
+                'github_user'    => _('User (slug)'),
+                'github_search'  => _('URL (unused)'),
+                'default'        => _('Location (URL)'),
+            ];
         }
 
-        return _('Location (URL)');
+        return $labels[$sourceType] ?? $labels['default'];
     }
 }
