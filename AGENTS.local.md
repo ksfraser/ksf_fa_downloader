@@ -39,11 +39,15 @@ ksf_fa_downloader/
 - Dev: PHPUnit ^10 + `ksfraser/famock`.
 - No UAT bind point in `~/ksf_Infrastructure/fa_modules/ksf_fa_downloader` — consumed via Composer path repos or copied into `modules/`.
 
+## Environment variables
+- `FA_MODULES_DIR` — overrides the FA modules directory path (used by `Bootstrap::modulesDir()`). Default: computed as 4 levels up from `src/Ksfraser/FADownloader/`.
+- `FA_PATH_TO_ROOT` — overrides `$path_to_root` in `index.php`. Default: `../../`. Must be a relative path (not absolute) because FA reuses `$path_to_root` for both PHP includes and HTML/CSS URL prefixes. Set to `../../../` for deeper directory layouts like `public_html/accounting/modules/`.
+
 ## Integration testing
 - Live instance: **FrontAccounting on port 8090** (rootful `ksfii_app-fa`).
 - Credentials: user `opencode` / pass `opencode`.
 - Tooling: `curl` and `chromium` available for end-to-end smoke tests of the downloader pages.
-- Unit suite: `vendor/bin/phpunit --no-coverage` → 53 tests / 144 assertions (green).
+- Unit suite: `vendor/bin/phpunit --no-coverage` → 52 tests / 142 assertions (green).
 - Integration (live-mysqli) suite: `vendor/bin/phpunit -c phpunit.integration.xml` — needs a scratch MySQL DB; run separately, never mixed into the default run.
 
 ## UI Architecture (SRP components)
