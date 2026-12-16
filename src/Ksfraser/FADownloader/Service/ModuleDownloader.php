@@ -122,7 +122,9 @@ class ModuleDownloader
             // create it (e.g. stale/cached code on the container).
             if (!is_dir($finalDir)) {
                 error_log("[ksf_fa_downloader] finalDir missing, creating: " . $finalDir);
-                mkdir($finalDir, 0775, true);
+                $mkdirOk = mkdir($finalDir, 0775, true);
+                $err = error_get_last();
+                error_log("[ksf_fa_downloader] mkdir result=" . ($mkdirOk ? 'true' : 'false') . " error=" . ($err ? $err['message'] : 'none') . " dir_exists_after=" . (is_dir($finalDir) ? 'yes' : 'no'));
             }
 
             MarkerFile::write($finalDir, [
