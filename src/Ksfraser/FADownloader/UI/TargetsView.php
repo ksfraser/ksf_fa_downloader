@@ -179,14 +179,9 @@ class TargetsView
         );
 
         $urlValue = $editing !== null ? $editing->getBaseUrl() : '';
-        $urlDisabled = $sourceType === 'github_search';
 
         echo '<tr><td class="label">' . $this->urlLabel($sourceType) . '</td>';
-        if ($urlDisabled) {
-            echo '<td><em>' . _('Derived from Search Pattern') . '</em></td>';
-        } else {
-            echo '<td><input type="text" name="base_url" size="60" maxlength="512" value="' . htmlspecialchars($urlValue, ENT_QUOTES) . '"></td>';
-        }
+        echo '<td><input type="text" name="base_url" size="60" maxlength="512" value="' . htmlspecialchars($urlValue, ENT_QUOTES) . '"></td>';
         echo '</tr>';
 
         Form::textRow(
@@ -287,7 +282,7 @@ class TargetsView
      * Return the URL/slug field label based on source type.
      *
      * github_user → "User (slug)" — just the owner name, not a full URL
-     * github_search → greyed out (query comes from Search Pattern)
+     * github_search → "Search Query URL" — full search API URL
      * everything else → "Location (URL)"
      *
      * @param string $sourceType
@@ -299,7 +294,7 @@ class TargetsView
         if ($labels === null) {
             $labels = [
                 'github_user'    => _('User (slug)'),
-                'github_search'  => _('URL (unused)'),
+                'github_search'  => _('Search Query URL'),
                 'default'        => _('Location (URL)'),
             ];
         }

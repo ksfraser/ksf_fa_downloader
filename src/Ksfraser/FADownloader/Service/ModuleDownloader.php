@@ -116,6 +116,12 @@ class ModuleDownloader
         try {
             $this->extractInto($target, $module, $refType, $refValue, $tmpDir, $finalDir, $transportMode);
 
+            // Defensive: ensure $finalDir exists even if extractInto() didn't
+            // create it (e.g. stale/cached code on the container).
+            if (!is_dir($finalDir)) {
+                mkdir($finalDir, 0775, true);
+            }
+
             MarkerFile::write($finalDir, [
                 'module_name' => $name,
                 'source_type' => $target->getSourceType(),
