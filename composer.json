@@ -1,6 +1,6 @@
 {
   "name": "ksfraser/ksf-fa-downloader",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "description": "FrontAccounting module downloader: search user-configured targets (URL + pattern) and download modules as ZIP or git at a pinned ref",
   "type": "library",
   "license": "MIT",
