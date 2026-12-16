@@ -113,19 +113,23 @@ class ModuleDownloader
         $finalDir = $this->scanner->moduleDir($name);
         $error = '';
 
+        // Create the module directory up front so extractInto() can fill it.
+        // PHP needs write permission to the modules directory for this to work.
+        if (!is_dir($finalDir)) {
+            if (!mkdir($finalDir, 0775, true)) {
+                $err = error_get_last();
+                throw new DownloaderException(
+                    'Cannot create module directory "' . $finalDir . '": '
+                    . ($err ? $err['message'] : 'unknown error')
+                    . '. Ensure the modules directory is writable by the PHP process.'
+                );
+            }
+        }
+
         try {
             $this->extractInto($target, $module, $refType, $refValue, $tmpDir, $finalDir, $transportMode);
 
             error_log("[ksf_fa_downloader] extractInto done. finalDir=" . $finalDir . " is_dir=" . (is_dir($finalDir) ? 'yes' : 'no') . " tmpDir=" . $tmpDir . " tmp_exists=" . (is_dir($tmpDir) ? 'yes' : 'no'));
-
-            // Defensive: ensure $finalDir exists even if extractInto() didn't
-            // create it (e.g. stale/cached code on the container).
-            if (!is_dir($finalDir)) {
-                error_log("[ksf_fa_downloader] finalDir missing, creating: " . $finalDir);
-                $mkdirOk = mkdir($finalDir, 0775, true);
-                $err = error_get_last();
-                error_log("[ksf_fa_downloader] mkdir result=" . ($mkdirOk ? 'true' : 'false') . " error=" . ($err ? $err['message'] : 'none') . " dir_exists_after=" . (is_dir($finalDir) ? 'yes' : 'no'));
-            }
 
             MarkerFile::write($finalDir, [
                 'module_name' => $name,
