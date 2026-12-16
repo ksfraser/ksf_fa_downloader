@@ -217,12 +217,6 @@ trait UsesGitHubApiTrait
             return [$apiBase, $owner];
         }
 
-        // Plain slug (no URL scheme) - treat as owner name directly.
-        if (!preg_match('~^https?://', $baseUrl)) {
-            $owner = trim($baseUrl);
-            return [$apiBase, $owner];
-        }
-
         $parts = parse_url($baseUrl);
         $host = isset($parts['host']) ? (string) $parts['host'] : '';
         $path = isset($parts['path']) ? trim((string) $parts['path'], '/') : '';
