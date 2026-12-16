@@ -35,29 +35,19 @@ class SearchView
     /** @var string */
     private $filter;
 
-    /** @var string|null */
-    private $url;
-
-    /** @var string|null */
-    private $sourceType;
-
     /** @var array<int, ModuleInfo>|null */
     private $results;
 
     /**
      * @param TargetRepository $targets
      * @param ModuleScanner    $scanner
-     * @param string|null      $url       URL/slug value for the selected target
-     * @param string|null      $sourceType source type of the selected target
      */
-    public function __construct(TargetRepository $targets, ModuleScanner $scanner, ?string $url = null, ?string $sourceType = null)
+    public function __construct(TargetRepository $targets, ModuleScanner $scanner)
     {
         $this->targets = $targets;
         $this->scanner = $scanner;
         $this->targetId = 0;
         $this->filter = '';
-        $this->url = $url;
-        $this->sourceType = $sourceType;
         $this->results = null;
     }
 
@@ -77,24 +67,6 @@ class SearchView
     public function setFilter(string $filter): void
     {
         $this->filter = $filter;
-    }
-
-    /**
-     * @param string|null $url
-     * @return void
-     */
-    public function setUrl(?string $url): void
-    {
-        $this->url = $url;
-    }
-
-    /**
-     * @param string|null $sourceType
-     * @return void
-     */
-    public function setSourceType(?string $sourceType): void
-    {
-        $this->sourceType = $sourceType;
     }
 
     /**
@@ -191,7 +163,7 @@ class SearchView
      */
     private function renderSearchForm(): void
     {
-        (new SearchForm($this->targets, $this->targetId, $this->filter, $this->url, $this->sourceType))->render();
+        (new SearchForm($this->targets, $this->targetId, $this->filter))->render();
     }
 
     /**

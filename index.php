@@ -160,22 +160,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($view === 'search') {
         $targetId = (int) ($_POST['target_id'] ?? $_GET['target_id'] ?? 0);
         $filter = trim((string) ($_POST['filter'] ?? $_GET['filter'] ?? ''));
-        $url = trim((string) ($_POST['url'] ?? $_GET['url'] ?? ''));
 
         $searchView->setTargetId($targetId);
         $searchView->setFilter($filter);
-        $searchView->setUrl($url);
-
-        // Look up the selected target to set sourceType for URL field label/disabled state.
-        if ($targetId > 0) {
-            $target = $searchView->searchTarget();
-            if ($target !== null) {
-                $searchView->setSourceType($target->getSourceType());
-                // Always use the target's stored URL (the POSTed url is from the
-                // previous target when the dropdown changed via onchange).
-                $searchView->setUrl($target->getBaseUrl());
-            }
-        }
 
         indexHydrateSearch($searchView, $_SESSION['ksf_fa_download_search'] ?? null, $targetId);
 

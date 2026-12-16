@@ -164,6 +164,8 @@ class TargetsView
             64
         );
 
+        $sourceType = $editing !== null ? $editing->getSourceType() : 'github_user';
+
         $sourceTypes = [];
         foreach (SearchTarget::SOURCE_TYPES as $type) {
             $sourceTypes[$type] = $type;
@@ -172,17 +174,20 @@ class TargetsView
             _('Source Type'),
             'source_type',
             $sourceTypes,
-            $editing !== null ? $editing->getSourceType() : 'github_user',
+            $sourceType,
             false
         );
 
-        Form::textRow(
-            _('Base URL'),
-            'base_url',
-            $editing !== null ? $editing->getBaseUrl() : '',
-            60,
-            512
-        );
+        $urlValue = $editing !== null ? $editing->getBaseUrl() : '';
+        $urlDisabled = $sourceType === 'github_search';
+
+        echo '<tr><td class="label">' . $this->urlLabel($sourceType) . '</td>';
+        if ($urlDisabled) {
+            echo '<td><em>' . _('Derived from Search Pattern') . '</em></td>';
+        } else {
+            echo '<td><input type="text" name="base_url" size="60" maxlength="512" value="' . htmlspecialchars($urlValue, ENT_QUOTES) . '"></td>';
+        }
+        echo '</tr>';
 
         Form::textRow(
             _('Search Pattern'),
@@ -276,5 +281,27 @@ class TargetsView
         );
         $zipFooter->render();
         Form::close();
+    }
+
+    /**
+     * Return the URL/slug field label based on source type.
+     *
+     * github_user → "User (slug)" — just the owner name, not a full URL
+     * github_search → greyed out (query comes from Search Pattern)
+     * everything else → "Location (URL)"
+     *
+     * @param string $sourceType
+     * @return string
+     */
+    private function urlLabel(string $sourceType): string
+    {
+        if ($sourceType === 'github_user') {
+            return _('User (slug)');
+        }
+        if ($sourceType === 'github_search') {
+            return _('URL (unused)');
+        }
+
+        return _('Location (URL)');
     }
 }
