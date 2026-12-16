@@ -23,6 +23,8 @@
  */
 
 declare(strict_types=1);
+ini_set('display_errors', 1);
+error_reporting(E_ALL);
 
 use Ksfraser\FADownloader\Bootstrap;
 use Ksfraser\FADownloader\Exception\DownloaderException;
@@ -31,7 +33,11 @@ use Ksfraser\FADownloader\Model\ModuleInfo;
 use Ksfraser\FADownloader\Model\ModuleName;
 use Ksfraser\FADownloader\Model\SearchTarget;
 use Ksfraser\FADownloader\Util\MarkerFile;
-use Ksfraser\FADownloader\UI\Messages;
+use Ksfraser\FADownloader\Util\Messages;
+use Ksfraser\FADownloader\Util\Log;
+use function Ksfraser\FADownloader\Util\ksf_fa_downloader_log;
+
+require_once __DIR__ . '/src/Ksfraser/FADownloader/Util/Log.php';
 
 // Resolve FA webroot relative to this file (modules/ksf_fa_downloader -> modules -> webroot).
 // Must be a relative path (not absolute) because FA reuses $path_to_root both for PHP includes
@@ -164,8 +170,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($view === 'search') {
+        ksf_fa_downloader_log('[ksf_fa_downloader] POST data: ' . json_encode($_POST), ['source' => 'ksf_fa_downloader']);
+        error_log('[ksf_fa_downloader] RAW POST: ' . print_r($_POST, true));
+                ksf_fa_downloader_log('[ksf_fa_downloader] POST data: ' . json_encode($_POST), ['source' => 'ksf_fa_downloader']);
+        echo '<div style="color:red;">DEBUG: target_id=' . ($_POST['target_id'] ?? 'NOT_SET') . ' filter=' . ($_POST['filter'] ?? 'NOT_SET') . ' url=' . ($_POST['url'] ?? 'NOT_SET') . ' keys=' . implode(',', array_keys($_POST)) . '</div>';
         $targetId = (int) ($_POST['target_id'] ?? $_GET['target_id'] ?? 0);
         $filter = trim((string) ($_POST['filter'] ?? $_GET['filter'] ?? ''));
+        ksf_fa_downloader_log('[ksf_fa_downloader] Search POST: target_id=' . $targetId . ' filter=' . $filter . ' url=' . $url . ' post_keys=' . implode(',', array_keys($_POST)), ['source' => 'ksf_fa_downloader']);
 
         $searchView->setTargetId($targetId);
         $searchView->setFilter($filter);
