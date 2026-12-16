@@ -121,9 +121,14 @@ class ModuleDownloader
         if (!is_dir($finalDir)) {
             if (!mkdir($finalDir, 0775, true)) {
                 $err = error_get_last();
+                $msg = $err['message'] ?? 'unknown error';
+                if (function_exists('posix_strerror') && isset($err['code'])) {
+                    $msg .= ' (' . posix_strerror($err['code']) . ')';
+                }
                 throw new DownloaderException(
                     'Cannot create module directory "' . $finalDir . '": '
-                    . ($err ? $err['message'] : 'unknown error')
+                    . $msg
+                    . '. PHP user: ' . (function_exists('posix_geteuid') ? posix_geteuid() : 'unknown')
                     . '. Ensure the modules directory is writable by the PHP process.'
                 );
             }
