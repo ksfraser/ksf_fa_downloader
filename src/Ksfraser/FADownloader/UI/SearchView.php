@@ -174,6 +174,7 @@ class SearchView
         // Transport mode radio buttons always render (even with no results).
         Form::open();
         Form::hidden('view', 'search');
+        Form::hidden('target_id', (string) $this->targetId);
         Form::hidden('filter', $this->filter);
 
         $transportModes = [
