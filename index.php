@@ -49,9 +49,9 @@ require_once __DIR__ . '/src/Ksfraser/FADownloader/Util/Log.php';
 $page_security = 'SA_OPEN';
 $path_to_root = getenv('FA_PATH_TO_ROOT');
 if (!is_string($path_to_root) || $path_to_root === '') {
-    $path_to_root = dirname(__DIR__, 2);
+    $path_to_root = '../../';
 }
-$path_to_root = rtrim($path_to_root, '/') . '/';
+$path_to_root = rtrim($path_to_root, '/');
 include_once($path_to_root . "/includes/session.inc");
 // UI helpers (hidden/end_form/etc.) are not part of session.inc; FA pages
 // include ui.inc explicitly after the session.
