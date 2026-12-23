@@ -77,9 +77,9 @@ class ModuleDownloader
      *
      * @param SearchTarget $target
      * @param ModuleInfo   $module
-     * @param string       $refType      Override ref type ('', default from module)
-     * @param string       $refValue     Override ref value
-     * @param string       $transportMode 'files' (ZIP snapshot), 'shallow' (git --depth 1), 'full' (git clone)
+     * @param string       $refType       Override ref type ('', default from module)
+     * @param string       $refValue      Override ref value
+     * @param string|bool  $transportMode 'files' (ZIP snapshot), 'shallow' (git --depth 1), 'full' (git clone)
      * @return DownloadRecord
      *
      * @throws DownloaderException On any download/extraction failure.
@@ -89,8 +89,12 @@ class ModuleDownloader
         ModuleInfo $module,
         string $refType = '',
         string $refValue = '',
-        string $transportMode = 'files'
+        $transportMode = 'files'
     ): DownloadRecord {
+        if (is_bool($transportMode)) {
+            $transportMode = $transportMode ? 'full' : 'files';
+        }
+        $transportMode = (string)$transportMode;
         $name = ModuleName::sanitize($module->getName());
 
         if ($refType === '') {
