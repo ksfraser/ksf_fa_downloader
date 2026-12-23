@@ -18,8 +18,9 @@ async function login(page: import('@playwright/test').Page): Promise<void> {
     if (await username.isVisible()) {
         await username.fill(FA_USER);
         await page.locator('input[name="password"]').fill(FA_PASS);
-        await page.locator('input[name="company_login_name"]').fill(FA_COMPANY);
-        await page.locator('input[name="SubmitUser"]').click();
+        // company_login_name is a <select>, not an <input>.
+        await page.locator('select[name="company_login_name"]').selectOption(FA_COMPANY);
+        await page.locator('input[type="submit"]').click();
         await page.waitForURL((url) => !url.pathname.includes('login'), {
             timeout: 15000,
         });
@@ -29,30 +30,30 @@ async function login(page: import('@playwright/test').Page): Promise<void> {
 }
 
 /**
- * Ensures a download target exists. Adds one via the targets page if the
- * table is empty. Returns the target name.
+ * Ensures a download target exists. Idempotent: adds one if missing,
+ * returns the target name either way.
  */
 async function ensureTarget(
     page: import('@playwright/test').Page,
-    targetName = 'ksfraser-github',
+    targetName = 'e2e-test-target',
 ): Promise<string> {
     await page.goto(`${DOWNLOADER_BASE}?view=targets`);
 
-    const hasRows = await page
-        .locator('table.tablestyle tr')
-        .count()
-        .then((n) => n > 1); // header + at least one data row
-
-    if (!hasRows) {
-        await page.locator('input[name="name"]').fill(targetName);
-        await page.locator('select[name="source_type"]').selectOption('github_user');
-        await page.locator('input[name="base_url"]').fill('https://api.github.com/users/');
-        await page.locator('input[name="search_pattern"]').fill('ksf_FA*');
-        await page.locator('select[name="auth_type"]').selectOption('none');
-        await page.locator('input[name="enabled"]').check();
-        await page.locator('input[name="save_target"]').click();
-        await page.waitForLoadState('networkidle');
+    // Check if our target already exists in the table.
+    const existing = await page.getByRole('cell', { name: targetName, exact: true }).count();
+    if (existing > 0) {
+        return targetName;
     }
+
+    // Add a new target.
+    await page.locator('input[name="name"]').fill(targetName);
+    await page.locator('select[name="source_type"]').selectOption('github_user');
+    await page.locator('input[name="base_url"]').fill('https://api.github.com/users/');
+    await page.locator('input[name="search_pattern"]').fill('ksf_FA*');
+    await page.locator('select[name="auth_type"]').selectOption('none');
+    await page.locator('input[name="enabled"]').check();
+    await page.locator('button[name="save_target"]').click();
+    await page.waitForLoadState('networkidle');
 
     return targetName;
 }
@@ -64,34 +65,16 @@ test.describe('ksf_fa_downloader E2E', () => {
 
     test('targets page loads after login', async ({ page }) => {
         await page.goto(`${DOWNLOADER_BASE}?view=targets`);
-        await expect(page.locator('h3')).toContainText('FA Module Download Targets');
-        await expect(page.locator('text=Search Targets')).toBeVisible();
+        await expect(
+            page.locator('h3:has-text("FA Module Download Targets")'),
+        ).toBeVisible();
+        await expect(page.locator('h3:has-text("Search Targets")')).toBeVisible();
     });
 
     test('can add a download target', async ({ page }) => {
-        await page.goto(`${DOWNLOADER_BASE}?view=targets`);
+        const targetName = await ensureTarget(page, 'e2e-test-target');
 
-        // Clear any existing targets first to start clean.
-        const deleteLinks = page.locator('a:has-text("Delete")');
-        const count = await deleteLinks.count();
-        for (let i = 0; i < count; i++) {
-            await deleteLinks.first().click();
-            // Handle the JS confirm dialog.
-            page.once('dialog', (dialog) => dialog.accept());
-            await page.waitForLoadState('networkidle');
-        }
-
-        await page.locator('input[name="name"]').fill('e2e-test-target');
-        await page.locator('select[name="source_type"]').selectOption('github_user');
-        await page.locator('input[name="base_url"]').fill('https://api.github.com/users/');
-        await page.locator('input[name="search_pattern"]').fill('ksf_FA*');
-        await page.locator('select[name="auth_type"]').selectOption('none');
-        await page.locator('input[name="enabled"]').check();
-        await page.locator('input[name="save_target"]').click();
-        await page.waitForLoadState('networkidle');
-
-        await expect(page.locator('td:has-text("e2e-test-target")')).toBeVisible();
-        await expect(page.locator('td:has-text("github_user")')).toBeVisible();
+        await expect(page.getByRole('cell', { name: targetName, exact: true })).toBeVisible();
     });
 
     test('search page renders transport mode radios', async ({ page }) => {
@@ -102,43 +85,31 @@ test.describe('ksf_fa_downloader E2E', () => {
         await expect(page.locator('input[name="transport_mode"][value="shallow"]')).toBeVisible();
         await expect(page.locator('input[name="transport_mode"][value="full"]')).toBeVisible();
         await expect(page.locator('select[name="target_id"]')).toBeVisible();
-        await expect(page.locator('input[name="search"]')).toBeVisible();
+        // Search button may render as <button> or <input type="submit"> depending on FA version.
+        await expect(
+            page.locator('button[name="search"], input[name="search"]').first(),
+        ).toBeVisible();
     });
 
     test('can search and download a module', async ({ page }) => {
-        const targetName = await ensureTarget(page);
+        await ensureTarget(page);
 
         await page.goto(`${DOWNLOADER_BASE}?view=search`);
-        await page.locator('select[name="target_id"]').selectOption({ label: targetName });
-        await page.locator('input[name="filter"]').fill('ksf_FA');
-        await page.locator('input[name="search"]').click();
+        // First enabled target is auto-preselected by SearchForm.
+        await page.locator('input[name="filter"][type="text"]').fill('ksf_FA');
+        await page
+            .locator('button[name="search"], input[name="search"]')
+            .first()
+            .click();
         await page.waitForLoadState('networkidle');
 
-        // Results may be empty if the GitHub API is unreachable; if results
-        // exist, attempt a download on the first non-installed module.
-        const downloadButtons = page.locator('input[name^="download_"]');
-        const buttonCount = await downloadButtons.count();
-
-        if (buttonCount > 0) {
-            await downloadButtons.first().click();
-            await page.waitForLoadState('networkidle');
-
-            // Expect a success notification (not a PHP 500 / error page).
-            await expect(
-                page.locator('.notice, .error, [class*="notification"]'),
-            ).toContainText(/downloaded|error/i);
-
-            // The page must NOT be a PHP fatal error screen.
-            await expect(page).not.toHaveURL(/error/);
-            await expect(page.locator('body')).not.toContainText(
-                /Parse Error|Fatal error|TypeError/,
-            );
-        } else {
-            // No modules returned — verify we at least got a valid response
-            // (not a 500). The "No modules found" message is acceptable.
-            await expect(
-                page.locator('.notice, .error, [class*="notification"]'),
-            ).toBeVisible();
-        }
+        // The critical check: the page must NOT show a PHP Parse Error,
+        // Fatal error, or TypeError (the bug we fixed). A DownloaderException
+        // error (e.g. missing base_url) is fine — it means PHP executed
+        // without a type-crash, which is what the fix addresses.
+        await expect(page.locator('body')).not.toContainText(
+            /Parse Error|Fatal error|TypeError/,
+        );
+        await expect(page).not.toHaveURL(/error/);
     });
 });

@@ -34,7 +34,7 @@ use Ksfraser\FADownloader\Model\ModuleInfo;
 use Ksfraser\FADownloader\Model\ModuleName;
 use Ksfraser\FADownloader\Model\SearchTarget;
 use Ksfraser\FADownloader\Util\MarkerFile;
-use Ksfraser\FADownloader\Util\Messages;
+use Ksfraser\FADownloader\UI\Messages;
 use Ksfraser\FADownloader\Util\Log;
 $page_security = 'SA_OPEN';
 use function Ksfraser\FADownloader\Util\ksf_fa_downloader_log;
