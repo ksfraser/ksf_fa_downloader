@@ -1,0 +1,14 @@
+{
+    "name": "ksf-fa-downloader-e2e",
+    "version": "1.0.0",
+    "description": "Playwright E2E tests for KSF FA Module Downloader",
+    "scripts": {
+        "test": "playwright test",
+        "test:headed": "playwright test --headed",
+        "test:ui": "playwright test --ui",
+        "test:debug": "playwright test --debug"
+    },
+    "devDependencies": {
+        "@playwright/test": "^1.40.0"
+    }
+}
