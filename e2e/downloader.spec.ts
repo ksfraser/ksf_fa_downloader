@@ -108,16 +108,13 @@ test.describe('ksf_fa_downloader E2E', () => {
         await page.goto(`${DOWNLOADER_BASE}?view=search`);
         await page.waitForLoadState('domcontentloaded');
         // First enabled target is auto-preselected by SearchForm.
-        // No filter — search all modules offered by the target.
         await page
             .locator('button[name="search"], input[name="search"]')
             .first()
             .click();
         await page.waitForLoadState('domcontentloaded');
 
-        // The page must NOT show a PHP Parse Error, Fatal error, or TypeError
-        // (the bug we fixed). A successful download or a validation error
-        // (e.g. "module directory already exists") are both valid outcomes.
+        // The page must NOT show a PHP Parse Error, Fatal error, or TypeError.
         await expect(page.locator('body')).not.toContainText(
             /Parse Error|Fatal error|TypeError/,
         );
@@ -128,8 +125,10 @@ test.describe('ksf_fa_downloader E2E', () => {
         const buttonCount = await downloadButtons.count();
         expect(buttonCount).toBeGreaterThan(0, 'Expected at least one downloadable module');
 
+        const buttonName = await downloadButtons.first().getAttribute('name');
+        const moduleName = buttonName!.replace('download_', '');
+
         await downloadButtons.first().click();
-        // Wait briefly for the post-download page to render.
         await page.waitForLoadState('domcontentloaded');
 
         // The page must NOT show a PHP Parse Error, Fatal error, or TypeError
@@ -139,5 +138,66 @@ test.describe('ksf_fa_downloader E2E', () => {
             /Parse Error|Fatal error|TypeError/,
         );
         await expect(page).not.toHaveURL(/error/);
+
+        // Confirm some download result message was rendered (success or error banner).
+        const bodyText = await page.locator('body').innerText();
+        expect(bodyText).toMatch(
+            /Module .* downloaded|already exists|Download failed|error/i,
+        );
+    });
+
+    test('downloads a not-installed module and confirms success', async ({ page }) => {
+        await clearAllTargets(page);
+        await ensureTarget(page);
+
+        await page.goto(`${DOWNLOADER_BASE}?view=search`);
+        await page.waitForLoadState('domcontentloaded');
+        await page
+            .locator('button[name="search"], input[name="search"]')
+            .first()
+            .click();
+        await page.waitForLoadState('domcontentloaded');
+
+        // No PHP crash on search.
+        await expect(page.locator('body')).not.toContainText(
+            /Parse Error|Fatal error|TypeError/,
+        );
+        await expect(page).not.toHaveURL(/error/);
+
+        // Click the first download button (for a not-installed module).
+        const downloadButtons = page.locator('button[name^="download_"]');
+        expect(await downloadButtons.count()).toBeGreaterThan(0);
+
+        const buttonName = await downloadButtons.first().getAttribute('name');
+        const moduleName = buttonName!.replace('download_', '');
+
+        await downloadButtons.first().click();
+        await page.waitForLoadState('domcontentloaded');
+
+        // No PHP crash after download click.
+        await expect(page.locator('body')).not.toContainText(
+            /Parse Error|Fatal error|TypeError/,
+        );
+        await expect(page).not.toHaveURL(/error/);
+
+        // Confirm a download result was rendered.
+        const bodyText = await page.locator('body').innerText();
+        expect(bodyText).toMatch(
+            /Module .* downloaded|already exists|Download failed/i,
+        );
+
+        // Re-run search to confirm the module now shows as installed (if download succeeded).
+        await page
+            .locator('button[name="search"], input[name="search"]')
+            .first()
+            .click();
+        await page.waitForLoadState('domcontentloaded');
+
+        // If the download succeeded (not "already exists"), the module should show "Yes".
+        if (!bodyText.includes('already exists')) {
+            await expect(
+                page.locator(`tr:has-text("${moduleName}") td:has-text("Yes")`),
+            ).toBeVisible();
+        }
     });
 });
