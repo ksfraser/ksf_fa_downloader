@@ -108,6 +108,17 @@ class ZipDirSource implements SourceInterface
     }
 
     /**
+     * Flat files carry no ref semantics.
+     *
+     * @param string $moduleName
+     * @return array<int, array{ref_type: string, ref_value: string}>
+     */
+    public function availableRefs(string $moduleName): array
+    {
+        return [];
+    }
+
+    /**
      * @param string $moduleName
      * @param string $refType
      * @param string $refValue

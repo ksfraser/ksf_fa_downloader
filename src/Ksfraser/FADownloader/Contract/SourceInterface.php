@@ -50,4 +50,12 @@ interface SourceInterface
      * @return string URL, or '' when the source has no zip transport
      */
     public function downloadUrl(string $moduleName, string $refType, string $refValue): string;
+
+    /**
+     * All refs available for a module (tags + default branch), fetched on demand.
+     *
+     * @param string $moduleName
+     * @return array<int, array{ref_type: string, ref_value: string}>
+     */
+    public function availableRefs(string $moduleName): array;
 }

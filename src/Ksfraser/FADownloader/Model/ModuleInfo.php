@@ -40,6 +40,9 @@ class ModuleInfo
     /** @var string */
     private $refValue;
 
+    /** @var array<int, array{ref_type: string, ref_value: string}> */
+    private $availableRefs;
+
     /**
      * @param string $name        Sanitised module directory name
      * @param string $description Human-readable description
@@ -48,6 +51,8 @@ class ModuleInfo
      * @param string $downloadUrl Archive (zip) download URL, may be empty
      * @param string $refType     Default ref kind: branch|tag|commit|''
      * @param string $refValue    Default ref value (e.g. default branch name)
+     * @param array<int, array{ref_type: string, ref_value: string}> $availableRefs
+     *                          All refs the source can offer (tags, branches, commits)
      */
     public function __construct(
         string $name,
@@ -56,7 +61,8 @@ class ModuleInfo
         string $sourceUrl = '',
         string $downloadUrl = '',
         string $refType = 'branch',
-        string $refValue = ''
+        string $refValue = '',
+        array $availableRefs = []
     ) {
         $this->name = $name;
         $this->description = $description;
@@ -65,6 +71,7 @@ class ModuleInfo
         $this->downloadUrl = $downloadUrl;
         $this->refType = $refType;
         $this->refValue = $refValue;
+        $this->availableRefs = $availableRefs;
     }
 
     /**
@@ -124,6 +131,16 @@ class ModuleInfo
     }
 
     /**
+     * All refs the source can offer (tags, branches, commits).
+     *
+     * @return array<int, array{ref_type: string, ref_value: string}>
+     */
+    public function getAvailableRefs(): array
+    {
+        return $this->availableRefs;
+    }
+
+    /**
      * Plain-array form for session caching / transport.
      *
      * @return array<string, string>
@@ -138,6 +155,7 @@ class ModuleInfo
             'download_url' => $this->downloadUrl,
             'ref_type' => $this->refType,
             'ref_value' => $this->refValue,
+            'available_refs' => $this->availableRefs,
         ];
     }
 
@@ -161,7 +179,8 @@ class ModuleInfo
             (string) ($data['source_url'] ?? ''),
             (string) ($data['download_url'] ?? ''),
             (string) ($data['ref_type'] ?? 'branch'),
-            (string) ($data['ref_value'] ?? '')
+            (string) ($data['ref_value'] ?? ''),
+            is_array($data['available_refs'] ?? null) ? $data['available_refs'] : []
         );
     }
 }

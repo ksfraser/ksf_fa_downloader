@@ -68,4 +68,12 @@ final class FakeSource implements SourceInterface
     {
         return 'https://codeload.example.com/' . $moduleName . '/' . $refValue . '.zip';
     }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function availableRefs(string $moduleName): array
+    {
+        return [];
+    }
 }

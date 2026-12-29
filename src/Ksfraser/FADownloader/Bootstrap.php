@@ -233,7 +233,7 @@ final class Bootstrap
      */
     public function searchView(): SearchView
     {
-        return new SearchView($this->targets(), $this->scanner());
+        return new SearchView($this->targets(), $this->scanner(), $this->sourceFactory());
     }
 
     /**

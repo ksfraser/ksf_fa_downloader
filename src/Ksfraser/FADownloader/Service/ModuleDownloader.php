@@ -80,6 +80,7 @@ class ModuleDownloader
      * @param string       $refType       Override ref type ('', default from module)
      * @param string       $refValue      Override ref value
      * @param string|bool  $transportMode 'files' (ZIP snapshot), 'shallow' (git --depth 1), 'full' (git clone)
+     * @param bool         $overwrite     When true, remove existing directory first (upgrade)
      * @return DownloadRecord
      *
      * @throws DownloaderException On any download/extraction failure.
@@ -89,7 +90,8 @@ class ModuleDownloader
         ModuleInfo $module,
         string $refType = '',
         string $refValue = '',
-        $transportMode = 'files'
+        $transportMode = 'files',
+        bool $overwrite = false
     ): DownloadRecord {
         if (is_bool($transportMode)) {
             $transportMode = $transportMode ? 'full' : 'files';
@@ -110,10 +112,13 @@ class ModuleDownloader
         }
 
         if ($this->scanner->directoryExists($name)) {
-            throw new DownloaderException(
-                'Module directory "' . $name . '" already exists in '
-                . $this->scanner->modulesDir() . '.'
-            );
+            if (!$overwrite) {
+                throw new DownloaderException(
+                    'Module directory "' . $name . '" already exists in '
+                    . $this->scanner->modulesDir() . '.'
+                );
+            }
+            $this->removeRecursive($this->scanner->moduleDir($name));
         }
 
         $tmpDir = $this->makeTempDir();

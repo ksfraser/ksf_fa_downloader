@@ -61,7 +61,8 @@ final class SimpleTable
                 if (isset($formatters[$key])) {
                     $value = (string) call_user_func($formatters[$key], $value, $row);
                 }
-                echo '<td>' . htmlspecialchars($value, ENT_QUOTES) . "</td>\n";
+                $raw = isset($column['raw']) && $column['raw'] === true;
+                echo '<td>' . ($raw ? $value : htmlspecialchars($value, ENT_QUOTES)) . "</td>\n";
             }
 
             if ($rowActions !== null) {

@@ -19,6 +19,8 @@ use Ksfraser\FADownloader\Repository\DownloadRepository;
 use Ksfraser\FADownloader\Repository\TargetRepository;
 use Ksfraser\FADownloader\Service\ModuleScanner;
 use Ksfraser\FADownloader\Service\StatusService;
+use Ksfraser\FADownloader\Source\SourceFactory;
+use Ksfraser\FADownloader\Tests\Unit\Support\QueueHttpClient;
 use Ksfraser\FADownloader\UI\HistoryView;
 use Ksfraser\FADownloader\UI\SearchView;
 use Ksfraser\FADownloader\UI\TargetsView;
@@ -88,6 +90,13 @@ final class ViewRenderTest extends TestCase
         return new ModuleScanner((string) $this->tmp);
     }
 
+    private function sourceFactory(): SourceFactory
+    {
+        // Stub http client: every GET returns an empty JSON array, so search()
+        # returns no modules and availableRefs() returns no tags.
+        return new SourceFactory(new QueueHttpClient([['status' => 200, 'body' => '[]']]));
+    }
+
     public function testTargetsViewRenders(): void
     {
         $view = new TargetsView($this->targets());
@@ -117,7 +126,7 @@ final class ViewRenderTest extends TestCase
 
     public function testSearchViewRenders(): void
     {
-        $view = new SearchView($this->targets(), $this->scanner());
+        $view = new SearchView($this->targets(), $this->scanner(), $this->sourceFactory());
         $view->setTargetId(1);
         $view->setResults([
             new ModuleInfo('ksf_FA_Alpha', 'Alpha modules', 'github_user', 'https://github.com/ksfraser/ksf_FA_Alpha'),
@@ -134,7 +143,7 @@ final class ViewRenderTest extends TestCase
 
     public function testSearchViewPostedTransportMode(): void
     {
-        $view = new SearchView($this->targets(), $this->scanner());
+        $view = new SearchView($this->targets(), $this->scanner(), $this->sourceFactory());
 
         $this->assertSame('files', $view->postedTransportMode([]));
         $this->assertSame('shallow', $view->postedTransportMode(['transport_mode' => 'shallow']));
@@ -144,7 +153,7 @@ final class ViewRenderTest extends TestCase
 
     public function testSearchViewPostedFullHistory(): void
     {
-        $view = new SearchView($this->targets(), $this->scanner());
+        $view = new SearchView($this->targets(), $this->scanner(), $this->sourceFactory());
 
         $this->assertTrue($view->postedFullHistory(['download_ksf_FA_Alpha' => 'download', 'transport_mode' => 'full']));
         $this->assertFalse($view->postedFullHistory(['download_ksf_FA_Alpha' => 'download', 'transport_mode' => 'files']));
@@ -152,7 +161,7 @@ final class ViewRenderTest extends TestCase
 
     public function testSearchViewPostedDownload(): void
     {
-        $view = new SearchView($this->targets(), $this->scanner());
+        $view = new SearchView($this->targets(), $this->scanner(), $this->sourceFactory());
         $view->setResults([
             new ModuleInfo('ksf_FA_Alpha', 'Alpha modules', 'github_user', 'https://github.com/ksfraser/ksf_FA_Alpha'),
         ]);

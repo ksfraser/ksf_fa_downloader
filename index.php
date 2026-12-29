@@ -219,9 +219,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     Messages::error(_('The download target is missing or disabled.'));
                 } else {
                     $transportMode = $searchView->postedTransportMode($_POST);
+
+                    // Read the user-selected ref from the per-module dropdown.
+                    // Dropdown value format is "ref_type|ref_value".
+                    $moduleName = $downloadModule->getName();
+                    $postedRef = (string) ($_POST['ref_' . $moduleName] ?? '');
+                    $refType = '';
+                    $refValue = '';
+                    if ($postedRef !== '' && strpos($postedRef, '|') !== false) {
+                        $parts = explode('|', $postedRef, 2);
+                        $refType = $parts[0];
+                        $refValue = $parts[1];
+                    }
+
                     try {
-                        $boot->downloader()->download($target, $downloadModule, '', '', $transportMode);
-                        Messages::notify(sprintf(_('Module "%s" downloaded.'), $downloadModule->getName()));
+                        $boot->downloader()->download(
+                            $target,
+                            $downloadModule,
+                            $refType,
+                            $refValue,
+                            $transportMode,
+                            true
+                        );
+                        $already = $boot->scanner()->isInstalled($moduleName);
+                        Messages::notify(sprintf(
+                            _('Module "%s" %s.'),
+                            $downloadModule->getName(),
+                            $already ? _('upgraded') : _('downloaded')
+                        ));
                     } catch (DownloaderException $e) {
                         Messages::error($e->getMessage());
                     }

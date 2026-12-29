@@ -85,6 +85,17 @@ class GenericListingSource implements SourceInterface
     }
 
     /**
+     * Generic listings carry no ref semantics.
+     *
+     * @param string $moduleName
+     * @return array<int, array{ref_type: string, ref_value: string}>
+     */
+    public function availableRefs(string $moduleName): array
+    {
+        return [];
+    }
+
+    /**
      * {@inheritdoc}
      */
     public function downloadUrl(string $moduleName, string $refType, string $refValue): string

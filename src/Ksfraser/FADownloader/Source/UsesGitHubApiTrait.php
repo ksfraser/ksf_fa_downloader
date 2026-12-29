@@ -121,6 +121,56 @@ trait UsesGitHubApiTrait
     }
 
     /**
+     * Fetch all tags for a repo, returned as ref arrays.
+     *
+     * @param string $owner
+     * @param string $repo
+     * @return array<int, array{ref_type: string, ref_value: string}>
+     */
+    protected function fetchTags(string $owner, string $repo): array
+    {
+        $refs = [];
+        try {
+            $tags = $this->apiGet('/repos/' . $owner . '/' . $repo . '/tags');
+            foreach ($tags as $tag) {
+                $tagName = (string) ($tag['name'] ?? '');
+                if ($tagName !== '') {
+                    $refs[] = ['ref_type' => 'tag', 'ref_value' => $tagName];
+                }
+            }
+        } catch (\Throwable $e) {
+            // Tags unavailable (rate limit, private repo, etc.): return empty.
+        }
+
+        return $refs;
+    }
+
+    /**
+     * All refs available for a module (tags + default branch), fetched on demand.
+     *
+     * @param string $moduleName
+     * @return array<int, array{ref_type: string, ref_value: string}>
+     */
+    public function availableRefs(string $moduleName): array
+    {
+        $module = $this->findSearched($moduleName);
+        if ($module === null) {
+            return [];
+        }
+
+        $owner = $this->ownerOf($moduleName);
+        $tagRefs = $this->fetchTags($owner, $moduleName);
+
+        // Always offer the default branch as a ref option.
+        $defaultBranch = $module->getRefValue();
+        if ($defaultBranch !== '') {
+            $tagRefs[] = ['ref_type' => 'branch', 'ref_value' => $defaultBranch];
+        }
+
+        return $tagRefs;
+    }
+
+    /**
      * Codeload archive URL for a repo/ref combination.
      *
      * @param string $owner
