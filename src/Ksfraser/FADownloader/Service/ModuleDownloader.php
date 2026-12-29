@@ -111,6 +111,7 @@ class ModuleDownloader
             );
         }
 
+        $backupPath = null;
         if ($this->scanner->directoryExists($name)) {
             if (!$overwrite) {
                 throw new DownloaderException(
@@ -118,6 +119,7 @@ class ModuleDownloader
                     . $this->scanner->modulesDir() . '.'
                 );
             }
+            $backupPath = $this->backupDirectory($this->scanner->moduleDir($name));
             $this->removeRecursive($this->scanner->moduleDir($name));
         }
 
@@ -160,10 +162,18 @@ class ModuleDownloader
                 'downloaded_at' => date('c'),
             ]);
         } catch (DownloaderException $e) {
+            // Restore the previous version from backup on upgrade failure.
+            if ($backupPath !== null && is_file($backupPath)) {
+                $this->restoreDirectory($backupPath, $finalDir);
+            }
             $this->recordFailure($target, $module, $e->getMessage());
             throw $e;
         } finally {
             $this->removeTemp($tmpDir);
+            // Remove the backup now that the upgrade succeeded.
+            if ($backupPath !== null && is_file($backupPath)) {
+                @unlink($backupPath);
+            }
         }
 
         return $this->downloads->record([
@@ -407,6 +417,52 @@ class ModuleDownloader
             $this->removeRecursive($dir . '/' . $entry);
         }
         @rmdir($dir);
+    }
+
+    /**
+     * Create a tar.gz backup of a directory before an in-place upgrade.
+     *
+     * @param string $dir Directory to back up
+     * @return string Path to the backup archive
+     * @throws DownloaderException When the backup cannot be created.
+     */
+    private function backupDirectory(string $dir): string
+    {
+        $backup = rtrim(sys_get_temp_dir(), '/') . '/ksf_dl_backup_' . bin2hex(random_bytes(6)) . '.tar.gz';
+        $command = 'tar czf ' . escapeshellarg($backup)
+            . ' -C ' . escapeshellarg(dirname($dir))
+            . ' ' . escapeshellarg(basename($dir));
+        exec($command, $output, $returnVar);
+        if ($returnVar !== 0 || !is_file($backup)) {
+            throw new DownloaderException(
+                'Failed to back up directory "' . $dir . '" before upgrade.'
+            );
+        }
+
+        return $backup;
+    }
+
+    /**
+     * Restore a directory from a tar.gz backup after a failed upgrade.
+     *
+     * @param string $backup Path to the backup archive
+     * @param string $dir    Target directory to restore into
+     * @return void
+     * @throws DownloaderException When the restore cannot be performed.
+     */
+    private function restoreDirectory(string $backup, string $dir): void
+    {
+        $parent = dirname($dir);
+        if (!is_dir($parent)) {
+            mkdir($parent, 0775, true);
+        }
+        $command = 'tar xzf ' . escapeshellarg($backup) . ' -C ' . escapeshellarg($parent);
+        exec($command, $output, $returnVar);
+        if ($returnVar !== 0) {
+            throw new DownloaderException(
+                'Failed to restore directory "' . $dir . '" from backup.'
+            );
+        }
     }
 
     /**
