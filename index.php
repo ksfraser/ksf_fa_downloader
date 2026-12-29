@@ -34,6 +34,7 @@ use Ksfraser\FADownloader\Model\ModuleInfo;
 use Ksfraser\FADownloader\Model\ModuleName;
 use Ksfraser\FADownloader\Model\SearchTarget;
 use Ksfraser\FADownloader\Util\MarkerFile;
+use Ksfraser\FADownloader\Util\ClamAv;
 use Ksfraser\FADownloader\UI\Messages;
 use Ksfraser\FADownloader\Util\Log;
 $page_security = 'SA_OPEN';
@@ -405,6 +406,18 @@ function indexInstallZip(string $moduleName, array $file): void
     try {
         $zip->extractTo($extract);
         $zip->close();
+
+        // Optional ClamAV antivirus scan of the extracted contents before
+        // anything is moved into the live modules directory. Skipped entirely
+        // when clamscan is not installed — uploads are not blocked by a
+        // missing scanner.
+        $scan = \Ksfraser\FADownloader\Util\ClamAv::scan($extract);
+        if ($scan['infected']) {
+            $threats = implode('; ', $scan['threats']);
+            throw new DownloaderException(
+                _('Uploaded ZIP failed antivirus scan: ') . $threats
+            );
+        }
 
         // Determine module name: use POSTed name, else top-level dir in ZIP.
         if ($moduleName === '') {
