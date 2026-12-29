@@ -15,8 +15,15 @@
     "php": ">=7.3",
     "ext-curl": "*",
     "ext-zip": "*",
-    "ksfraser/ksf-fa-common": "^1.0"
+    "ksfraser/ksf-fa-common": "^1.0",
+    "ksfraser/ksf-file": "^1.0"
   },
+  "repositories": [
+    {
+      "type": "path",
+      "url": "../ksf_file"
+    }
+  ],
   "require-dev": {
     "phpunit/phpunit": "^10",
     "ksfraser/famock": "*"

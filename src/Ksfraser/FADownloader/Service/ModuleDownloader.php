@@ -37,7 +37,7 @@ use Ksfraser\FADownloader\Util\Log;
 use Ksfraser\FADownloader\Util\MarkerFile;
 use Ksfraser\FADownloader\Util\ModuleName;
 use Ksfraser\FADownloader\Util\Refs;
-use Ksfraser\FADownloader\Util\KsfFile\File;
+use ksfraser\KsfFile\File;
 
 require_once __DIR__ . '/../Util/Log.php';
 
