@@ -37,6 +37,7 @@ use Ksfraser\FADownloader\Util\Log;
 use Ksfraser\FADownloader\Util\MarkerFile;
 use Ksfraser\FADownloader\Util\ModuleName;
 use Ksfraser\FADownloader\Util\Refs;
+use ksfraser\KsfFile\File;
 
 require_once __DIR__ . '/../Util/Log.php';
 
@@ -119,11 +120,11 @@ class ModuleDownloader
                     . $this->scanner->modulesDir() . '.'
                 );
             }
-            $backupPath = $this->backupDirectory($this->scanner->moduleDir($name));
-            $this->removeRecursive($this->scanner->moduleDir($name));
+            $backupPath = File::backupDirectory($this->scanner->moduleDir($name));
+            File::removeRecursive($this->scanner->moduleDir($name));
         }
 
-        $tmpDir = $this->makeTempDir();
+        $tmpDir = File::tempDir();
         $finalDir = $this->scanner->moduleDir($name);
         $error = '';
         error_log('[ksf_fa_downloader] DEBUG: download() module=' . $module->getName() . ' source_url=' . $module->getSourceUrl() . ' finalDir=' . $finalDir);
@@ -164,12 +165,12 @@ class ModuleDownloader
         } catch (DownloaderException $e) {
             // Restore the previous version from backup on upgrade failure.
             if ($backupPath !== null && is_file($backupPath)) {
-                $this->restoreDirectory($backupPath, $finalDir);
+                File::restoreDirectory($backupPath, $finalDir);
             }
             $this->recordFailure($target, $module, $e->getMessage());
             throw $e;
         } finally {
-            $this->removeTemp($tmpDir);
+            File::removeRecursive($tmpDir);
             // Remove the backup now that the upgrade succeeded.
             if ($backupPath !== null && is_file($backupPath)) {
                 @unlink($backupPath);
@@ -331,33 +332,13 @@ class ModuleDownloader
      */
     private function stageExtracted(string $extractDir, string $finalDir): void
     {
-        $entries = $this->topLevelEntries($extractDir);
+        $entries = File::topLevelEntries($extractDir);
         if (count($entries) === 1 && is_dir($extractDir . '/' . $entries[0])) {
             $this->moveDirectoryContents($extractDir . '/' . $entries[0], $finalDir);
 
             return;
         }
         $this->moveDirectoryContents($extractDir, $finalDir);
-    }
-
-    /**
-     * @param string $dir
-     * @return array<int, string> non-dot names
-     */
-    private function topLevelEntries(string $dir): array
-    {
-        $entries = scandir($dir);
-        if ($entries === false) {
-            return [];
-        }
-        $names = [];
-        foreach ($entries as $entry) {
-            if ($entry !== '.' && $entry !== '..') {
-                $names[] = $entry;
-            }
-        }
-
-        return $names;
     }
 
     /**
@@ -372,120 +353,13 @@ class ModuleDownloader
         if (!is_dir($dst)) {
             mkdir($dst, 0775, true);
         }
-        foreach ($this->topLevelEntries($src) as $entry) {
+        foreach (File::topLevelEntries($src) as $entry) {
             $from = $src . '/' . $entry;
             $to = $dst . '/' . $entry;
             if (!@rename($from, $to)) {
-                $this->copyRecursive($from, $to);
-                $this->removeRecursive($from);
+                File::copyRecursive($from, $to);
+                File::removeRecursive($from);
             }
-        }
-    }
-
-    /**
-     * @param string $src
-     * @param string $dst
-     * @return void
-     */
-    private function copyRecursive(string $src, string $dst): void
-    {
-        if (is_dir($src)) {
-            if (!is_dir($dst)) {
-                mkdir($dst, 0775, true);
-            }
-            foreach ($this->topLevelEntries($src) as $entry) {
-                $this->copyRecursive($src . '/' . $entry, $dst . '/' . $entry);
-            }
-
-            return;
-        }
-        copy($src, $dst);
-    }
-
-    /**
-     * @param string $dir
-     * @return void
-     */
-    private function removeRecursive(string $dir): void
-    {
-        if (!is_dir($dir)) {
-            @unlink($dir);
-
-            return;
-        }
-        foreach ($this->topLevelEntries($dir) as $entry) {
-            $this->removeRecursive($dir . '/' . $entry);
-        }
-        @rmdir($dir);
-    }
-
-    /**
-     * Create a tar.gz backup of a directory before an in-place upgrade.
-     *
-     * @param string $dir Directory to back up
-     * @return string Path to the backup archive
-     * @throws DownloaderException When the backup cannot be created.
-     */
-    private function backupDirectory(string $dir): string
-    {
-        $backup = rtrim(sys_get_temp_dir(), '/') . '/ksf_dl_backup_' . bin2hex(random_bytes(6)) . '.tar.gz';
-        $command = 'tar czf ' . escapeshellarg($backup)
-            . ' -C ' . escapeshellarg(dirname($dir))
-            . ' ' . escapeshellarg(basename($dir));
-        exec($command, $output, $returnVar);
-        if ($returnVar !== 0 || !is_file($backup)) {
-            throw new DownloaderException(
-                'Failed to back up directory "' . $dir . '" before upgrade.'
-            );
-        }
-
-        return $backup;
-    }
-
-    /**
-     * Restore a directory from a tar.gz backup after a failed upgrade.
-     *
-     * @param string $backup Path to the backup archive
-     * @param string $dir    Target directory to restore into
-     * @return void
-     * @throws DownloaderException When the restore cannot be performed.
-     */
-    private function restoreDirectory(string $backup, string $dir): void
-    {
-        $parent = dirname($dir);
-        if (!is_dir($parent)) {
-            mkdir($parent, 0775, true);
-        }
-        $command = 'tar xzf ' . escapeshellarg($backup) . ' -C ' . escapeshellarg($parent);
-        exec($command, $output, $returnVar);
-        if ($returnVar !== 0) {
-            throw new DownloaderException(
-                'Failed to restore directory "' . $dir . '" from backup.'
-            );
-        }
-    }
-
-    /**
-     * @return string Unique temp directory
-     */
-    private function makeTempDir(): string
-    {
-        $dir = rtrim(sys_get_temp_dir(), '/') . '/ksf_dl_' . bin2hex(random_bytes(6));
-        if (!mkdir($dir, 0775, true)) {
-            throw new DownloaderException('Cannot create temp directory ' . $dir . '.');
-        }
-
-        return $dir;
-    }
-
-    /**
-     * @param string $dir
-     * @return void
-     */
-    private function removeTemp(string $dir): void
-    {
-        if (is_dir($dir)) {
-            $this->removeRecursive($dir);
         }
     }
 
